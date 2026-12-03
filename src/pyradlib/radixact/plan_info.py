@@ -34,7 +34,7 @@ class RadixactPlanInformation:
         Returns
         -------
         RadixactPlanInformation
-            Plan information data, in helper wrapper.
+            The plan information as a dataframe encapsulated with helper functions.
         """
         self._df: pl.DataFrame = df.fill_nan(None)
 
