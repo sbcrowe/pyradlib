@@ -220,7 +220,9 @@ class RadixactSynchronyMotion:
         RadixactSynchronyMotion
             The Radixact Synchrony motion data encapsulated with helper functions.
         """
-        if path.endswith(".csv"):
+        if path.endswith(".cdms"):
+            return cls.from_xml(path)
+        elif path.endswith(".csv"):
             return cls.from_csv(path)
         elif path.endswith(".npz"):
             return cls.from_npz(path)
@@ -230,7 +232,7 @@ class RadixactSynchronyMotion:
             return cls.from_xml(path)
         else:
             raise ValueError(
-                f"Unsupported extension for RadixactTiming: {path.split('.')[-1]}"
+                f"Unsupported extension for RadixactSynchronyMotion: {path.split('.')[-1]}"
             )
 
     @classmethod

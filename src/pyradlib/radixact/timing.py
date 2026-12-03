@@ -156,7 +156,9 @@ class RadixactTiming:
         RadixactTiming
             The timing data as a DataFrame encapsulated with helper functions.
         """
-        if path.endswith(".csv"):
+        if path.endswith(".cdms"):
+            return cls.from_dat(path)
+        elif path.endswith(".csv"):
             return cls.from_csv(path)
         elif path.endswith(".dat"):
             return cls.from_dat(path)

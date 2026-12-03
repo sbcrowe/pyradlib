@@ -90,6 +90,31 @@ class RadixactSinogram:
         return cls(df)
 
     @classmethod
+    def from_cdms(cls, path: str | os.PathLike) -> RadixactSinogram:
+        """_summary_
+
+        Parameters
+        ----------
+        path : str | os.PathLike
+            Path to the CDMS file.
+
+        Returns
+        -------
+        RadixactSinogram
+            The sinogram as a DataFrame encapsulated with helper functions.
+        """
+        # Attempt to decode as UTF-8, if it works, assume DPLAN, otherwise DET.
+        try:
+            with open(path, "rb") as f:
+                chunk = f.read(1024)
+            if b"\x00" in chunk:
+                return cls.from_det(path)
+            chunk.decode("utf-8")
+            return cls.from_dplan(path)
+        except UnicodeDecodeError:
+            return cls.from_det(path)
+
+    @classmethod
     def from_dcm(cls, path: str | os.PathLike) -> RadixactSinogram:
         """Reads planned sinogram from a DICOM RTPLAN file.
 
@@ -286,11 +311,13 @@ class RadixactSinogram:
         Raises
         ------
         ValueError
-            If the extension is not "bin", "csv", "dcm", "det", "dplan", or
+            If the extension is not "bin", "cdms", "csv", "dcm", "det", "dplan", or
             "parquet".
         """
         if path.endswith(".bin"):
             return cls.from_bin(path)
+        elif path.endswith(".cdms"):
+            return cls.from_cdms(path)
         elif path.endswith(".csv"):
             return cls.from_delivery_analysis_csv(path)
         elif path.endswith(".dcm"):
