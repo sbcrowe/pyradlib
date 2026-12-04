@@ -482,15 +482,14 @@ class RadixactDataset:
 
     @cached_property
     def _motions(self) -> list[RadixactSynchronyMotion]:
-        """Returns list containing motion data.
+        """Returns list containing motion data. Telemetry timing data is applied for
+        gantry angle and beam's eye view target offset if available.
 
         Returns
         -------
         list[RadixactSynchronyMotion]
             List of Synchrony motion data from each delivery session in the dataset.
         """
-        # TODO Potentially include orig_path or curr_path.split("-")[-2] as fraction number
-        # or include entire UID from orig_path or curr_path.
         motions = []
         motion_files = self._get_filtered_series_list("Motion Data", series="curr_path")
         if len(motion_files) == 0:
@@ -503,6 +502,9 @@ class RadixactDataset:
                 if motion is not None:
                     motions.append(motion)
             logger.info(f"Loaded {len(motions)} motion data files")
+        if self._telemetry_timing is not None:
+            return [motion.apply_timing(self._telemetry_timing) for motion in motions]
+        else:
             return motions
 
     @cached_property
@@ -725,6 +727,20 @@ class RadixactDataset:
                     RadixactSinogram.from_path(telemetry_sinogram_file)
                 )
             return telemetry_sinograms
+
+    @cached_property
+    def _telemetry_timing(self) -> RadixactTiming:
+        """Returns telemetry timings from fractional deliveries.
+
+        Returns
+        -------
+        RadixactTiming
+            Telemetry timings within the dataset.
+        """
+        if len(self._telemetry_timings) > 0:
+            return RadixactTiming.from_session_timings(self._telemetry_timings)
+        else:
+            return None
 
     @cached_property
     def _telemetry_timings(self) -> list[RadixactTiming]:

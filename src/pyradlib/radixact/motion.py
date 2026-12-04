@@ -540,31 +540,33 @@ class RadixactSynchronyMotion:
             angle and beam's eye view target offset.
         """
         start_stop_datetimes_array = timing.start_stop_datetimes_array()
-        # crop to beam start and stop times
-        df = pl.concat(
-            [
-                self._df.filter(
+        df = self._df.with_columns(
+            pl.when(
+                pl.any_horizontal(
                     pl.col("datetime").is_between(
                         start_stop_datetimes[0], start_stop_datetimes[1]
                     )
-                )
-                for start_stop_datetimes in start_stop_datetimes_array
-            ]
-        )
-        # add tau values
-        df = df.with_columns(
-            tau=pl.Series(
-                np.interp(
-                    x=df["timestamp"],
-                    xp=timing._df["timestamp"] / 1000,
-                    fp=timing._df["tau"],
+                    for start_stop_datetimes in start_stop_datetimes_array
                 )
             )
+            .then(pl.lit(True))
+            .otherwise(pl.lit(False))
+            .alias("beam_on")
         )
-        # TODO Rezero motion
         df = df.with_columns(
-            pl.col("delta_time").sub(pl.col("delta_time").first()).alias("delta_time")
+            pl.when(pl.col("beam_on"))
+            .then(
+                pl.col("timestamp").map_batches(
+                    lambda s: np.interp(
+                        s, timing._df["timestamp"] / 1000, timing._df["tau"]
+                    ),
+                    return_dtype=pl.Float64,
+                )
+            )
+            .otherwise(None)
+            .alias("tau"),
         )
+        # TODO Rezero motion, add a "beam_time" measure
         # add gantry angles
         df = self._calculate_gantry_and_bev_offset(df)
         return type(self)(df)
@@ -698,6 +700,7 @@ class RadixactSynchronyMotion:
         ax.set_titles(template="{col_name}")
         return ax.figure
 
+    # TODO Add options to plot data relative to start of treatment, as opposed to tracking
     def plot_motion_histogram(
         self,
         mode: Literal["absolute", "delta", "relative", "starting"] = "absolute",
@@ -713,7 +716,16 @@ class RadixactSynchronyMotion:
         Parameters
         ----------
         mode : {'absolute', 'delta', 'relative', 'starting'}, optional
-            Indicates whether to use absolute, relative or starting offset. Default is 'absolute'.
+            Indicates whether to use absolute, relative or starting offset. Possible options include:
+            "absolute"
+                Target offset value relative to planned (inclusive of daily registration).
+            "delta"
+                Target offset value relative to target offset at start of tracking.
+            "relative"
+                Target offset value relative to target offset at start of tracking.
+            "starting"
+                Initial target offset value at start of tracking.
+            Default is 'absolute'.
         fig_size : tuple[float, float], optional
             Size of the figure. Default is (12, 4) inches.
         offset_lim : tuple[float, float], optional
@@ -866,7 +878,7 @@ class RadixactSynchronyMotion:
             )
         elif mode == "starting":
             fig.supxlabel(
-                "Target offset relative to position at registration, at start of tracking (mm)"
+                "Initial target offset relative to position at registration, at start of tracking (mm)"
             )
         if title is not None:
             fig.suptitle(title)
@@ -1325,23 +1337,29 @@ class RadixactSynchronyMotion:
         """
         return (
             df.with_columns(
-                (((pl.col("tau") % 51) * (360 / 51) - (180 / 51)) % 360).alias(
-                    "gantry_angle"
-                )
+                pl.when(pl.col("beam_on"))
+                .then(((pl.col("tau") % 51) * (360 / 51) - (180 / 51)) % 360)
+                .otherwise(None)
+                .alias("gantry_angle")
             )
             .with_columns(
-                (
+                pl.when(pl.col("beam_on"))
+                .then(
                     pl.col("gantry_angle").radians().cos() * pl.col("target_offset_x")
                     - pl.col("gantry_angle").radians().sin() * pl.col("target_offset_z")
-                ).alias("target_offset_lateral_bev")
+                )
+                .otherwise(None)
+                .alias("target_offset_lateral_bev")
             )
             .with_columns(
-                pl.col("target_offset_lateral_bev")
-                .abs()
+                pl.when(pl.col("beam_on"))
+                .then(pl.col("target_offset_lateral_bev").abs())
+                .otherwise(None)
                 .alias("target_offset_lateral_bev_vector")
             )
             .with_columns(
-                (
+                pl.when(pl.col("beam_on"))
+                .then(
                     pl.col("target_offset_lateral_bev")
                     - (
                         (pl.col("target_offset_lateral_bev") / 6.25).round(
@@ -1349,11 +1367,14 @@ class RadixactSynchronyMotion:
                         )
                         * 6.25
                     )
-                ).alias("target_offset_lateral_residual")
+                )
+                .otherwise(None)
+                .alias("target_offset_lateral_residual")
             )
             .with_columns(
-                pl.col("target_offset_lateral_residual")
-                .abs()
+                pl.when(pl.col("beam_on"))
+                .then(pl.col("target_offset_lateral_residual").abs())
+                .otherwise(None)
                 .alias("target_offset_lateral_residual_vector")
             )
         )
