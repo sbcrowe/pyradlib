@@ -169,6 +169,29 @@ class RadixactTiming:
                 f"Unsupported extension for RadixactTiming: {path.split('.')[-1]}"
             )
 
+    @classmethod
+    def from_session_timings(cls, timings: list[RadixactTiming]) -> RadixactTiming:
+        """Combines telemetry timing data from multiple sessions, typically all
+        telemetry timings for a patient dataset.
+
+        Parameters
+        ----------
+        timings : list[RadixactTiming]
+            The session timings to be combined.
+
+        Returns
+        -------
+        RadixactTiming
+            The timing data as a DataFrame encapsulated with helper functions.
+        """
+        result = pl.concat(
+            [
+                timing._df.with_columns(session_index=pl.lit(key))
+                for key, timing in enumerate(timings)
+            ]
+        ).select([pl.col("session_index"), pl.all().exclude("session_index")])
+        return RadixactTiming(result)
+
     # endregion
 
     # region Magic methods
