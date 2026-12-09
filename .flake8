@@ -13,9 +13,13 @@ class_attributes_order =
     __post_init__,
     __str__,
     magic_method,
-    property_method,
-    static_method,
     class_method,
+    property_method,
     method,
+    static_method,
     protected_method,
-    private_method
+    protected_static_method,
+    protected_class_method,
+    private_method,
+    private_static_method,
+    private_class_method
