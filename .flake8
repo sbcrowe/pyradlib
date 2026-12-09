@@ -1,0 +1,21 @@
+[flake8]
+select = CCE
+class_attributes_order =
+    meta_class,
+    nested_class,
+    constant,
+    outer_field,
+    field,
+    protected_field,
+    private_field,
+    __new__,
+    __init__,
+    __post_init__,
+    __str__,
+    magic_method,
+    property_method,
+    static_method,
+    class_method,
+    method,
+    protected_method,
+    private_method
