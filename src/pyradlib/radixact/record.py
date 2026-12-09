@@ -4,15 +4,10 @@ This module provides functionality for processing of radiotherapy records for
 Radixact treatments.
 """
 
-# authorship information
-__author__ = "Scott Crowe"
-__email__ = "sb.crowe@gmail.com"
-__credits__ = []
-__license__ = "GPL3"
-
-# import required code
 import os
+from dataclasses import dataclass
 from functools import cached_property
+from typing import Self
 
 import matplotlib as mpl
 import polars as pl
@@ -20,26 +15,23 @@ import pydicom
 import seaborn as sns
 
 
+@dataclass
 class RadixactRecord:
-    # region Constructors
+    """Represents a radiotherapy treatment delivery record for a Radixact treatment.
 
-    def __init__(self, ds: pydicom.Dataset) -> RadixactRecord:
-        """Initialises the Radixact plan class.
+    Parameters
+    ----------
+    ds : pydicom.Dataset
+        DICOM RTRECORD dataset containing treatment delivery information.
+    """
 
-        Parameters
-        ----------
-        ds : pydicom.Dataset
-            DICOM RTRECORD dataset.
+    ds: pydicom.Dataset
 
-        Returns
-        -------
-        RadixactRecord
-            The DICOM treatment plan wrapped in a helper class.
-        """
-        self._ds: pydicom.Dataset = ds
+    def __repr__(self) -> str:
+        return f"RadixactRecord(SeriesInstanceUID={self.ds.SeriesInstanceUID})"
 
     @classmethod
-    def from_dcm(cls, path: str | os.PathLike) -> RadixactRecord:
+    def from_dcm(cls, path: str | os.PathLike) -> Self:
         """Reads treatment plan from DICOM RTPLAN file.
 
         Parameters
@@ -57,24 +49,6 @@ class RadixactRecord:
             raise ValueError("'Dataset' object attribute 'Modality' is not 'RTRECORD'")
         return cls(ds)
 
-    # endregion
-
-    # region Magic methods
-
-    def __repr__(self) -> str:
-        """Returns an unambigious string representation of the object.
-
-        Returns
-        -------
-        str
-            Representation of the object.
-        """
-        return f"RadixactRecord(SeriesInstanceUID={self._ds.SeriesInstanceUID})"
-
-    # endregion
-
-    # region Properties
-
     @cached_property
     def summary(self) -> pl.DataFrame:
         """Produce summary of treatment record parameters.
@@ -85,42 +59,42 @@ class RadixactRecord:
             DataFrame containing treatment record parameters.
         """
         result = {}
-        result["urn"] = self._ds.PatientID
+        result["urn"] = self.ds.PatientID
         # TODO Manage names that aren't in format SMITH^JOHN
-        result["last_name"] = str(self._ds.PatientName).split("^")[0]
-        result["first_name"] = " ".join(str(self._ds.PatientName).split("^")[1:])
-        result["operator"] = str(self._ds.OperatorsName)
-        # result["plan_name"] = self._ds.RTPlanName
-        result["treatment_date"] = self._ds.TreatmentDate
-        result["treatment_time"] = self._ds.TreatmentTime
-        # result["plan_intent"] = self._ds.PlanIntent
-        result["plan_uid"] = self._ds.ReferencedRTPlanSequence[
+        result["last_name"] = str(self.ds.PatientName).split("^")[0]
+        result["first_name"] = " ".join(str(self.ds.PatientName).split("^")[1:])
+        result["operator"] = str(self.ds.OperatorsName)
+        # result["plan_name"] = self.ds.RTPlanName
+        result["treatment_date"] = self.ds.TreatmentDate
+        result["treatment_time"] = self.ds.TreatmentTime
+        # result["plan_intent"] = self.ds.PlanIntent
+        result["plan_uid"] = self.ds.ReferencedRTPlanSequence[
             0
         ].ReferencedSOPInstanceUID
-        result["linear_accelerator"] = self._ds.TreatmentMachineSequence[
+        result["linear_accelerator"] = self.ds.TreatmentMachineSequence[
             0
         ].DeviceSerialNumber
         # if session has beam sequence
-        if "TreatmentSessionBeamSequence" in self._ds:
-            result["fraction"] = self._ds.TreatmentSessionBeamSequence[
+        if "TreatmentSessionBeamSequence" in self.ds:
+            result["fraction"] = self.ds.TreatmentSessionBeamSequence[
                 0
             ].CurrentFractionNumber
-            result["planned_beam_time"] = self._ds.TreatmentSessionBeamSequence[
+            result["planned_beam_time"] = self.ds.TreatmentSessionBeamSequence[
                 0
             ].SpecifiedTreatmentTime
-            result["delivered_beam_time"] = self._ds.TreatmentSessionBeamSequence[
+            result["delivered_beam_time"] = self.ds.TreatmentSessionBeamSequence[
                 0
             ].DeliveredTreatmentTime
-            result["planned_mu"] = self._ds.TreatmentSessionBeamSequence[
+            result["planned_mu"] = self.ds.TreatmentSessionBeamSequence[
                 0
             ].SpecifiedSecondaryMeterset
-            result["delivered_mu"] = self._ds.TreatmentSessionBeamSequence[
+            result["delivered_mu"] = self.ds.TreatmentSessionBeamSequence[
                 0
             ].DeliveredSecondaryMeterset
             # if session has corrections
-            description = self._ds.TreatmentSessionBeamSequence[
-                0
-            ].BeamDescription.split("\n")
+            description = self.ds.TreatmentSessionBeamSequence[0].BeamDescription.split(
+                "\n"
+            )
             if len(description) > 6:
                 result["correction_x"] = float(description[1].split("=")[1])
                 result["correction_y"] = float(description[2].split("=")[1])
@@ -142,10 +116,6 @@ class RadixactRecord:
             result["correction_z"] = None
             result["correction_roll"] = None
         return pl.DataFrame(result)
-
-    # endregion
-
-    # region Static methods
 
     @staticmethod
     def plot_correction_histogram(
@@ -221,8 +191,3 @@ class RadixactRecord:
             a.set_xlabel("Correction (mm)")
         ax.axes.flat[-1].set_xlabel("Correction (°)")
         return ax.figure
-
-    # endregion
-
-
-# endregion

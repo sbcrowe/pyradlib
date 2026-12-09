@@ -4,39 +4,38 @@ This module provides functionality for processing of plan settings data from
 Radixact treatments.
 """
 
-# authorship information
-__author__ = "Scott Crowe"
-__email__ = "sb.crowe@gmail.com"
-__credits__ = []
-__license__ = "GPL3"
-
-# import required code
 import os
+from dataclasses import dataclass
 from functools import cached_property
+from typing import Any, Self
 
 import polars as pl
 
 
+@dataclass
 class RadixactPlanSettings:
-    # region Constructors
+    """Represents Radixact plan settings, i.e., the "sticky" parameters that are
+    used when opening a plan on the Radixact treatment delivery console.
 
-    def __init__(self, df: pl.DataFrame) -> RadixactPlanSettings:
-        """Initialise plan settings class.
+    Returns
+    -------
+    df : pl.DataFrame
+        DataFrame containing the plan settings.
+    """
 
-        Parameters
-        ----------
-        df : pl.DataFrame
-            The plan settings dataframe.
+    df: pl.DataFrame
 
-        Returns
-        -------
-        RadixactPlanSettings
-            Plan settings encapsulated in helping wrapper.
-        """
-        self._df: pl.DataFrame = df.fill_nan(None)
+    def __post_init__(self) -> None:
+        self.df = self.df.fill_nan(None)
+
+    def __len__(self) -> int:
+        return len(self.df)
+
+    def __repr__(self) -> str:
+        return self.df.__repr__()
 
     @classmethod
-    def from_plan_settings(cls, path: str | os.PathLike) -> RadixactPlanSettings:
+    def from_plan_settings(cls, path: str | os.PathLike) -> Self:
         """Read plan settings from a plan.settings file.
 
         Parameters
@@ -60,24 +59,6 @@ class RadixactPlanSettings:
 
         return cls(pl.DataFrame(data))
 
-    # endregion
-
-    # region Magic methods
-
-    def __repr__(self) -> str:
-        """Returns an unambigious string representation of the object.
-
-        Returns
-        -------
-        str
-            Representation of the object.
-        """
-        return f"RadixactPlanSettings(id={id(self)})"
-
-    # endregion
-
-    # region Properties
-
     @cached_property
     def summary(self) -> pl.DataFrame:
         """Produce summary of treatment plan settings.
@@ -90,7 +71,7 @@ class RadixactPlanSettings:
         result_dfs = []
         # Extract imaging protocols
         result_dfs.append(
-            self._df.select(
+            self.df.select(
                 [
                     pl.col("SharedCT-kvctKey")
                     .str.split(":")
@@ -116,9 +97,9 @@ class RadixactPlanSettings:
             )
         )
         # Extract Synchrony data, if available angles
-        if "measuredDifferenceTolerance" in self._df:
+        if "measuredDifferenceTolerance" in self.df:
             result_dfs.append(
-                self._df.select(
+                self.df.select(
                     [
                         pl.col("measuredDifferenceTolerance")
                         .cast(pl.Float64)
@@ -146,11 +127,11 @@ class RadixactPlanSettings:
                 )
             )
             result_dfs.append(
-                self._df.select(
+                self.df.select(
                     pl.col(imaging_angle_name)
                     .cast(pl.Float64)
                     .alias(f"imaging_angle_{index + 1}")
-                    if imaging_angle_name in self._df.columns
+                    if imaging_angle_name in self.df.columns
                     else pl.lit(None)
                     .cast(pl.Float64)
                     .alias(f"imaging_angle_{index + 1}")
@@ -168,14 +149,12 @@ class RadixactPlanSettings:
             )
         return pl.concat(result_dfs, how="horizontal")
 
-    # endregion
-
     def to_csv(self, path: str | os.PathLike):
-        """Wrie plan settings to comma-separated value file.
+        """Write plan settings to comma-separated value file.
 
         Parameters
         ----------
         path : str | os.PathLike
             Path to the CSV file.
         """
-        self._df.to_csv(path)
+        self.df.to_csv(path)

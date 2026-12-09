@@ -4,39 +4,40 @@ This module provides functionality for processing of telemetry timing data from
 Radixact treatments.
 """
 
-# authorship information
-__author__ = "Scott Crowe"
-__email__ = "sb.crowe@gmail.com"
-__credits__ = []
-__license__ = "GPL3"
-
-# import required code
 import os
+from dataclasses import dataclass
 from functools import cached_property
+from typing import Self
 
 import numpy as np
 import numpy.typing as npt
 import polars as pl
 
 
+@dataclass
 class RadixactTiming:
-    # region Constructors
-    def __init__(self, df: pl.DataFrame) -> RadixactTiming:
-        """Initialises an object corresponding to telemetry timing.
+    """Represents telemetry timing data for a Radixact treatment, i.e., the initial
+    and final timestamps and projections for delivery fragments.
 
-        Parameters
-        ----------
-        df : DataFrame
-            DataFrame containing telemetry timing data.
+    Parameters
+    ----------
+    df : pl.DataFrame
+        DataFrame containing telemetry timing data.
+    """
 
-        Returns
-        -------
-        RadixactTiming
-            The timing data as a DataFrame encapsulated with helper functions.
-        """
-        self._df = df.fill_nan(None)
+    df: pl.DataFrame
 
-    def from_csv(cls, path: str | os.PathLike) -> RadixactTiming:
+    def __post_init__(self) -> None:
+        self.df = self.df.fill_nan(None)
+
+    def __len__(self) -> int:
+        return len(self.df)
+
+    def __repr__(self) -> str:
+        return self.df.__repr__()
+
+    @classmethod
+    def from_csv(cls, path: str | os.PathLike) -> Self:
         """Reads telemetry timing from a CSV file.
 
         Parameters
@@ -53,7 +54,7 @@ class RadixactTiming:
         return cls(data)
 
     @classmethod
-    def from_dat(cls, path: str | os.PathLike) -> RadixactTiming:
+    def from_dat(cls, path: str | os.PathLike) -> Self:
         """Reads telemetry timing from a dat file.
 
         Parameters
@@ -125,7 +126,7 @@ class RadixactTiming:
         return cls(data)
 
     @classmethod
-    def from_parquet(cls, path: str | os.PathLike) -> RadixactTiming:
+    def from_parquet(cls, path: str | os.PathLike) -> Self:
         """Reads telemetry timing from a Parquet file.
 
         Parameters
@@ -142,7 +143,7 @@ class RadixactTiming:
         return cls(data)
 
     @classmethod
-    def from_path(cls, path: str | os.PathLike) -> RadixactTiming:
+    def from_path(cls, path: str | os.PathLike) -> Self:
         """Reads telemetry timing from a file, attempting to identify the file
         format by the path extension.
 
@@ -170,7 +171,7 @@ class RadixactTiming:
             )
 
     @classmethod
-    def from_session_timings(cls, timings: list[RadixactTiming]) -> RadixactTiming:
+    def from_session_timings(cls, timings: list[RadixactTiming]) -> Self:
         """Combines telemetry timing data from multiple sessions, typically all
         telemetry timings for a patient dataset.
 
@@ -186,39 +187,11 @@ class RadixactTiming:
         """
         result = pl.concat(
             [
-                timing._df.with_columns(session_index=pl.lit(key))
+                timing.df.with_columns(session_index=pl.lit(key))
                 for key, timing in enumerate(timings)
             ]
         ).select([pl.col("session_index"), pl.all().exclude("session_index")])
         return RadixactTiming(result)
-
-    # endregion
-
-    # region Magic methods
-
-    def __len__(self) -> int:
-        """Returns number of beam start and stop datetimes.
-
-        Returns
-        -------
-        int
-            Number of beam start and stop datetimes.
-        """
-        return len(self._df)
-
-    def __repr__(self) -> str:
-        """Returns an unambigious string representation of the object.
-
-        Returns
-        -------
-        str
-            Representation of the object.
-        """
-        return self._df.__repr__()
-
-    # endregion
-
-    # region Properties
 
     @cached_property
     def metrics(self) -> pl.DataFrame:
@@ -231,8 +204,8 @@ class RadixactTiming:
             The calculated timing metrics.
         """
         result = {}
-        result["start_datetime"] = self._df.get_column("datetime").first()
-        timestamps = self._df["timestamp"].to_numpy()
+        result["start_datetime"] = self.df.get_column("datetime").first()
+        timestamps = self.df["timestamp"].to_numpy()
         result["total_duration"] = (timestamps[-1] - timestamps[0]) / 1000000
         paired_timestamps = timestamps.reshape(int(len(timestamps) / 2), 2)
         result["treatment_duration"] = (
@@ -243,11 +216,7 @@ class RadixactTiming:
         )
         return pl.DataFrame(result)
 
-    # endregion
-
-    # region Public methods
-
-    def start_stop_datetimes_array(self) -> npt.ArrayLike:
+    def start_stop_datetimes(self) -> npt.ArrayLike:
         """Return a structured 2D array with beam start and stop datetimes.
 
         Returns
@@ -255,9 +224,9 @@ class RadixactTiming:
         npt.ArrayLike
             2D array of beam start and stop datetimes.
         """
-        return self._df["datetime"].to_numpy().reshape(-1, 2)
+        return self.df["datetime"].to_numpy().reshape(-1, 2)
 
-    def start_stop_timestamp_array(self) -> npt.ArrayLike:
+    def start_stop_timestamps(self) -> npt.ArrayLike:
         """Return a structured 2D array with beam start and stop timestamps.
 
         Returns
@@ -265,7 +234,7 @@ class RadixactTiming:
         npt.ArrayLike
             2D array of beam start and stop timestamps, in μs.
         """
-        return self._df["timestamp"].to_numpy().reshape(-1, 2)
+        return self.df["timestamp"].to_numpy().reshape(-1, 2)
 
     def to_csv(self, path: str | os.PathLike) -> None:
         """Writes timing dataframe to CSV file.
@@ -275,7 +244,7 @@ class RadixactTiming:
         path : str | os.PathLike
             Path for CSV file to be written.
         """
-        self._df.write_csv(path)
+        self.df.write_csv(path)
 
     def to_parquet(self, path: str | os.PathLike) -> None:
         """Writes timing dataframe to Parquet file.
@@ -285,7 +254,7 @@ class RadixactTiming:
         path : str | os.PathLike
             Path for the Parquet file to be written.
         """
-        self._df.write_parquet(path)
+        self.df.write_parquet(path)
 
     def to_path(self, path: str | os.PathLike) -> None:
         """Writes timing dataframe to file. Type of file identified by extension.
@@ -303,5 +272,3 @@ class RadixactTiming:
             raise ValueError(
                 f"Unsupported extension for RadixactTiming: {path.split('.')[-1]}"
             )
-
-    # endregion

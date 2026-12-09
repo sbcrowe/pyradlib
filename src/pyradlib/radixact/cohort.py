@@ -13,8 +13,9 @@ __license__ = "GPL3"
 # import required code
 import logging
 import os
+from dataclasses import dataclass
 from functools import cached_property
-from typing import Literal
+from typing import Literal, Self
 
 import matplotlib as mpl
 import matplotlib.pyplot as plt
@@ -28,29 +29,34 @@ from pyradlib.radixact.record import RadixactRecord
 logger = logging.getLogger(__name__)
 
 
+@dataclass
 class RadixactDatasetCohort:
-    # region Constructors
+    """Represents a collection or cohort of Radixact Datasets.
 
-    def __init__(self, df: pl.DataFrame) -> RadixactDatasetCohort:
-        """Initialises an object corresponding to a cohort of Radixact patients.
+    Parameters
+    ----------
+    df : pl.DataFrame
+        DataFrame containing the patients and corresponding paths comprising the
+        cohort. Columns should contain "patient" for patient identifier, and "path"
+        for location of patient dataset.
+    """
 
-        Parameters
-        ----------
-        df : pl.DataFrame
-            DataFrame containing the patients and corresponding paths comprising the
-            cohort. Columns should contain "patient" for patient identifier, and "path"
-            for location of patient dataset.
+    df: pl.DataFrame
 
-        Returns
-        -------
-        RadixactDatasetCohort
-            The encapsulated cohort dataset object.
-        """
-        self._df = df
-        logger.info(f"Cohort initialised with {len(self._df)} patients")
+    def __post_init__(self) -> None:
+        logger.info(f"Cohort initialised with {len(self.df)} patients")
+        for column in ["patient", "path"]:
+            if column not in self.df:
+                raise ValueError(f"DataFrame does not contain '{column}' column")
+
+    def __len__(self) -> int:
+        return len(self.df)
+
+    def __repr__(self) -> str:
+        return f"RadixactDatasetCohort(num_datasets={len(self.df)}"
 
     @classmethod
-    def from_path(cls, path: str | os.PathLike) -> RadixactDatasetCohort:
+    def from_path(cls, path: str | os.PathLike) -> Self:
         """_summary_
 
         Parameters
@@ -73,9 +79,7 @@ class RadixactDatasetCohort:
         )
 
     @classmethod
-    def from_path_list(
-        cls, paths: list[str] | list[os.PathLike]
-    ) -> RadixactDatasetCohort:
+    def from_path_list(cls, paths: list[str] | list[os.PathLike]) -> Self:
         """Initialises an object corresponding to a cohort of Radixact patients.
 
         Parameters
@@ -91,35 +95,7 @@ class RadixactDatasetCohort:
         result_dict = {}
         result_dict["patient"] = [os.path.basename(path.rstrip("\\")) for path in paths]
         result_dict["path"] = paths
-        return cls(pl.DataFrame(result_dict))
-
-    # endregion
-
-    # region Magic methods
-
-    def __len__(self) -> int:
-        """Calculates the number of patients in the cohort as length.
-
-        Returns
-        -------
-        int
-            Length of cohort data, or number of patients.
-        """
-        return len(self._df)
-
-    def __repr__(self) -> str:
-        """Returns an unambigious string representation of the object.
-
-        Returns
-        -------
-        str
-            Representation of the object.
-        """
-        return f"RadixactDatasetCohort(num_datasets={len(self._df)}"
-
-    # endregion
-
-    # region Properties
+        return cls(df=pl.DataFrame(result_dict))
 
     @cached_property
     def motion_metrics(self) -> pl.DataFrame:
@@ -130,7 +106,7 @@ class RadixactDatasetCohort:
         pl.DataFrame
             Concatenated motion metrics for patient cohort.
         """
-        if len(self._df) == 0:
+        if len(self.df) == 0:
             return None
         else:
             return self._combined_motion.metrics
@@ -144,11 +120,11 @@ class RadixactDatasetCohort:
         pl.DataFrame
             Summary of plans for patient cohort.
         """
-        if len(self._df) == 0:
+        if len(self.df) == 0:
             return None
         else:
             plan_summaries = []
-            for patient_index, path in enumerate(self._df["path"]):
+            for patient_index, path in enumerate(self.df["path"]):
                 ds = RadixactDataset.from_path(path)
                 ds.plan_summary.with_columns(
                     pl.lit(patient_index).alias("patient_index")
@@ -171,11 +147,11 @@ class RadixactDatasetCohort:
         pl.DataFrame
             DataFrame containing treatment record parameters.
         """
-        if len(self._df) == 0:
+        if len(self.df) == 0:
             return None
         else:
             records_summaries = []
-            for patient_index, dir in enumerate(self._df["path"]):
+            for patient_index, dir in enumerate(self.df["path"]):
                 ds = RadixactDataset.from_path(dir)
                 records_summaries.append(
                     ds.records_summary.with_columns(patient_index=pl.lit(patient_index))
@@ -193,11 +169,11 @@ class RadixactDatasetCohort:
         pl.DataFrame
             Concatenated telemetric metrics.
         """
-        if len(self._df) == 0:
+        if len(self.df) == 0:
             return None
         else:
             telemetry_metrics = []
-            for patient_index, dir in enumerate(self._df["path"]):
+            for patient_index, dir in enumerate(self.df["path"]):
                 ds = RadixactDataset.from_path(dir)
                 if len(ds._telemetry_sinograms) > 0:
                     telemetry_metrics.append(
@@ -218,13 +194,22 @@ class RadixactDatasetCohort:
         RadixactSynchronyMotion
             Concated Synchrony motion data from the cohort.
         """
-        if len(self._df) == 0:
+        if len(self.df) == 0:
             return None
         else:
-            return RadixactSynchronyMotion.from_patient_motions(self._motions)
+            return RadixactSynchronyMotion.from_patient_motions(self._patient_motions)
 
     @cached_property
-    def _motions(self) -> list[RadixactSynchronyMotion]:
+    def _combined_motion_with_timing(self) -> RadixactSynchronyMotion:
+        if len(self.df) == 0:
+            return None
+        else:
+            return RadixactSynchronyMotion.from_patient_motions(
+                self._patient_motions_with_timing
+            )
+
+    @cached_property
+    def _patient_motions(self) -> list[RadixactSynchronyMotion]:
         """Returns list of motions for patient cohort.
 
         Returns
@@ -238,10 +223,30 @@ class RadixactDatasetCohort:
         delivery sessions in the patient cohort.
         """
         motions = []
-        for dir in self._df["path"]:
+        for dir in self.df["path"]:
             ds = RadixactDataset.from_path(dir)
-            motions.append(ds._combined_motion)
+            motions.append(ds.combined_motion)
         return motions
+
+    @cached_property
+    def _patient_motions_with_timing(self) -> list[RadixactSynchronyMotion]:
+        """Returns list of motions during beam delivery for patient cohort.
+
+        Returns
+        -------
+        list[RadixactSynchronyMotion]
+            List of encapsulated motions, one for each patient.
+
+        Note
+        ----
+        This method is slow. It requires parsing of as many XML files as there are
+        delivery sessions in the patient cohort.
+        """
+        motions_with_timing = []
+        for dir in self.df["path"]:
+            ds = RadixactDataset.from_path(dir)
+            motions_with_timing.append(ds._combined_motion_with_timing)
+        return motions_with_timing
 
     @cached_property
     def _plan_informations_summary(self) -> pl.DataFrame:
@@ -253,11 +258,11 @@ class RadixactDatasetCohort:
             DataFrame containing treatment plan information, for all plans in the
             dataset.
         """
-        if len(self._df) == 0:
+        if len(self.df) == 0:
             return None
         else:
             plan_informations_summary = []
-            for patient_index, dir in enumerate(self._df["path"]):
+            for patient_index, dir in enumerate(self.df["path"]):
                 ds = RadixactDataset.from_path(dir)
                 plan_informations_summary.append(
                     ds._combined_plan_information_summary.with_columns(
@@ -277,11 +282,11 @@ class RadixactDatasetCohort:
         pl.DataFrame
             Concatenated plan settings for patient cohort.
         """
-        if len(self._df) == 0:
+        if len(self.df) == 0:
             return None
         else:
             plan_settings_summaries = []
-            for patient_index, dir in enumerate(self._df["path"]):
+            for patient_index, dir in enumerate(self.df["path"]):
                 ds = RadixactDataset.from_path(dir)
                 plan_settings_summaries.append(
                     ds._combined_plan_settings_summary.with_columns(
@@ -413,6 +418,9 @@ class RadixactDatasetCohort:
 
     def plot_motion_histogram(
         self,
+        data: Literal[
+            "all", "beam_on_only", "with_timing", "without_timing"
+        ] = "with_timing",
         mode: Literal["absolute", "delta", "relative", "starting"] = "absolute",
         fig_size: tuple[float, float] = (12, 4),
         offset_lim: tuple[float, float] | None = None,
@@ -425,6 +433,9 @@ class RadixactDatasetCohort:
 
         Parameters
         ----------
+        data : {"all", "beam_on_only", "with_timing", "without_timing"}, optional
+            Indicates whether to use motion corresponding to timing (i.e., during beam
+            delivery) or all motion. Default is "with_timing".
         mode : str, optional
             Indicates whether to use absolute or relative offset. Default is "absolute".
         fig_size : tuple[float, float], optional
@@ -454,6 +465,9 @@ class RadixactDatasetCohort:
 
     def plot_motion_histogram_sns(
         self,
+        data: Literal[
+            "all", "beam_on_only", "with_timing", "without_timing"
+        ] = "with_timing",
         parameters: list[str] | None = None,
         binwidth: float = 0.25,
         col_wrap: int = 4,
@@ -465,6 +479,9 @@ class RadixactDatasetCohort:
 
         Parameters
         ----------
+        data : {"all", "beam_on_only", "with_timing", "without_timing"}, optional
+            Indicates whether to use motion corresponding to timing (i.e., during beam
+            delivery) or all motion. Default is "with_timing".
         parameters : list[str], optional
             The Synchrony paramters to include in the figure. Possible options include:
             "target_offset_x", "target_offset_y", "target_offset_z"
@@ -504,6 +521,9 @@ class RadixactDatasetCohort:
 
     def plot_patient_motions_fraction_less_than_threshold(
         self,
+        data: Literal[
+            "all", "beam_on_only", "with_timing", "without_timing"
+        ] = "with_timing",
         offset_type: str = "target_offset_vector",
         threshold_step: float = 1,
         figsize=(12, 4),
@@ -512,6 +532,9 @@ class RadixactDatasetCohort:
 
         Parameters
         ----------
+        data : {"all", "beam_on_only", "with_timing", "without_timing"}, optional
+            Indicates whether to use motion corresponding to timing (i.e., during beam
+            delivery) or all motion. Default is "with_timing".
         offset_type : str, optional
             The motion metric percentiles to evaluate against thresholds. Default is
             "target_offset_vector".
@@ -538,6 +561,9 @@ class RadixactDatasetCohort:
 
     def plot_session_motions_fraction_less_than_threshold(
         self,
+        data: Literal[
+            "all", "beam_on_only", "with_timing", "without_timing"
+        ] = "with_timing",
         offset_type: str = "target_offset_vector",
         threshold_step: float = 1,
         figsize=(12, 4),
@@ -547,6 +573,9 @@ class RadixactDatasetCohort:
 
         Parameters
         ----------
+        data : {"all", "beam_on_only", "with_timing", "without_timing"}, optional
+            Indicates whether to use motion corresponding to timing (i.e., during beam
+            delivery) or all motion. Default is "with_timing".
         offset_type : str, optional
             The motion metric percentiles to evaluate against thresholds. Default is
             "target_offset_vector".
@@ -572,6 +601,9 @@ class RadixactDatasetCohort:
 
     def plot_target_offset_greater_than_threshold(
         self,
+        data: Literal[
+            "all", "beam_on_only", "with_timing", "without_timing"
+        ] = "with_timing",
         target_offset_type: Literal[
             "target_offset_vector", "delta_target_offset_vector"
         ] = "target_offset_vector",
@@ -582,6 +614,9 @@ class RadixactDatasetCohort:
 
         Parameters
         ----------
+        data : {"all", "beam_on_only", "with_timing", "without_timing"}, optional
+            Indicates whether to use motion corresponding to timing (i.e., during beam
+            delivery) or all motion. Default is "with_timing".
         threshold_step : float, optional
             Threshold step or resolution, in mm. Default is 0.1 mm.
         threshold_limit : float or None, optional
@@ -604,10 +639,20 @@ class RadixactDatasetCohort:
         )
 
     def plot_percentile_vector_target_offset(
-        self, fig_size: tuple[float, float] = (12, 4)
+        self,
+        data: Literal[
+            "all", "beam_on_only", "with_timing", "without_timing"
+        ] = "with_timing",
+        fig_size: tuple[float, float] = (12, 4),
     ) -> mpl.Figure:
         """Calculates R95, R90, and R80 percentile vector target offsets for individual
         patients within the cohort, and presents as a line plot.
+
+        Parameters
+        ----------
+        data : {"all", "beam_on_only", "with_timing", "without_timing"}, optional
+            Indicates whether to use motion corresponding to timing (i.e., during beam
+            delivery) or all motion. Default is "with_timing".
 
         Returns
         -------
@@ -643,13 +688,21 @@ class RadixactDatasetCohort:
         return fig
 
     def target_offset_greater_than_threshold(
-        self, threshold_step: float = 0.1, threshold_limit: float | None = None
+        self,
+        data: Literal[
+            "all", "beam_on_only", "with_timing", "without_timing"
+        ] = "with_timing",
+        threshold_step: float = 0.1,
+        threshold_limit: float | None = None,
     ) -> pl.DataFrame:
         """Calculates the fraction of target offset data that is greater than a
         variable threshold.
 
         Parameters
         ----------
+        data : {"all", "beam_on_only", "with_timing", "without_timing"}, optional
+            Indicates whether to use motion corresponding to timing (i.e., during beam
+            delivery) or all motion. Default is "with_timing".
         threshold_step : float, optional
             Threshold step or resolution, in mm. Default is 0.1 mm.
         threshold_limit : float or None, optional

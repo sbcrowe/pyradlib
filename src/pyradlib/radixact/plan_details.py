@@ -4,40 +4,38 @@ This module provides functionality for processing of plan details data from
 Radixact treatments.
 """
 
-# authorship information
-__author__ = "Scott Crowe"
-__email__ = "sb.crowe@gmail.com"
-__credits__ = []
-__license__ = "GPL3"
-
-# import required code
 import os
 import xml.etree.ElementTree as et
+from dataclasses import dataclass
+from typing import Self
 
 import numpy as np
 import polars as pl
 
 
+@dataclass
 class RadixactPlanDetails:
-    # region Constructors
+    """Represents plan details for a Radixact plan.
 
-    def __init__(self, df: pl.DataFrame) -> RadixactPlanDetails:
-        """Initialise plan detail wrapper.
+    Parameters
+    ----------
+    df : DataFrame
+        DataFrame containing plan details.
+    """
 
-        Parameters
-        ----------
-        df : pl.DataFrame
-            DataFrame containing plan details.
+    df: pl.DataFrame
 
-        Returns
-        -------
-        RadixactPlanDetails
-            The plan details as a DataFrame encapsulated with helper functions.
-        """
-        self._df: pl.DataFrame = df.fill_nan(None)
+    def __post_init__(self) -> None:
+        self.df = self.df.fill_nan(None)
+
+    def __len__(self) -> int:
+        return len(self.df)
+
+    def __repr__(self) -> str:
+        return self.df.__repr__()
 
     @classmethod
-    def from_csv(cls, path: str | os.PathLike) -> RadixactPlanDetails:
+    def from_csv(cls, path: str | os.PathLike) -> Self:
         """Read plan details from CSV file.
 
         Parameters
@@ -53,7 +51,7 @@ class RadixactPlanDetails:
         return cls(pl.read_csv(path))
 
     @classmethod
-    def from_path(cls, path: str | os.PathLike) -> RadixactPlanDetails:
+    def from_path(cls, path: str | os.PathLike) -> Self:
         """Read plan details from path. Type of file identified by extension.
 
         Parameters
@@ -83,7 +81,7 @@ class RadixactPlanDetails:
             )
 
     @classmethod
-    def from_parquet(cls, path: str | os.PathLike) -> RadixactPlanDetails:
+    def from_parquet(cls, path: str | os.PathLike) -> Self:
         """Read plan details from Parquet file.
 
         Parameters
@@ -99,7 +97,7 @@ class RadixactPlanDetails:
         return cls(pl.read_parquet(path))
 
     @classmethod
-    def from_xml(cls, path: str | os.PathLike) -> RadixactPlanDetails:
+    def from_xml(cls, path: str | os.PathLike) -> Self:
         """Read plan details from XML file.
 
         Parameters
@@ -159,49 +157,6 @@ class RadixactPlanDetails:
         # angles.
         return cls(pl.DataFrame(details))
 
-    # endregion
-
-    # region Magic methods
-
-    def __len__(self) -> int:
-        """Returns number of plan details.
-
-        Returns
-        -------
-        int
-            Number of plan details.
-        """
-        return len(self._df)
-
-    def __repr__(self) -> str:
-        """Returns an unambigious string representation of the object.
-
-        Returns
-        -------
-        str
-            Representation of the object.
-        """
-        return self._df.__repr__()
-
-    # endregion
-
-    # region Properties
-
-    @property
-    def summary(self) -> pl.DataFrame:
-        """Produce summary of treatment plan details.
-
-        Returns
-        -------
-        pl.DataFrame
-            DataFrame containing treatment plan details.
-        """
-        return self._df
-
-    # endregion
-
-    # region Public methods
-
     def to_csv(self, path: str | os.PathLike) -> None:
         """Writes plan details to CSV file.
 
@@ -210,7 +165,7 @@ class RadixactPlanDetails:
         path : str | os.PathLike
             Path for CSV file to be written.
         """
-        self._df.write_csv(path)
+        self.df.write_csv(path)
 
     def to_parquet(self, path: str | os.PathLike) -> None:
         """Writes plan details to Parquet file.
@@ -220,7 +175,7 @@ class RadixactPlanDetails:
         path : str | os.PathLike
             Path for Parquet file to be written.
         """
-        self._df.write_parquet(path)
+        self.df.write_parquet(path)
 
     def to_path(self, path: str | os.PathLike) -> None:
         """Writes plan details to file. Type of file identified by extension.
@@ -238,8 +193,3 @@ class RadixactPlanDetails:
             raise ValueError(
                 f"Unsupported extension for RadixactTiming: {path.split('.')[-1]}"
             )
-
-    # endregion
-
-
-# endregion

@@ -11,31 +11,27 @@ __license__ = "GPL3"
 
 # import required code
 import os
+from dataclasses import dataclass
+from typing import Self
 
 import numpy as np
 import numpy.typing as npt
 
 
+@dataclass
 class RadixactRadiograph:
-    # region Constructors
+    """Represents a single radiograph acquired during a Radixact Synchrony treatment.
 
-    def __init__(self, image: npt.ArrayLike) -> RadixactRadiograph:
-        """Initialises the radiograph image class.
+    Parameters
+    -------
+    image : npt.ArrayLike
+        Array containing the radiograph image.
+    """
 
-        Parameters
-        ----------
-        image : npt.ArrayLike
-            Numpy array containing pixel values.
-
-        Returns
-        -------
-        RadixactRadiograph
-            The radiograph image, encapsulated in a helper class.
-        """
-        self._image = image
+    image: npt.ArrayLike
 
     @classmethod
-    def from_bin(cls, path: str | os.PathLike) -> RadixactRadiograph:
+    def from_bin(cls, path: str | os.PathLike) -> Self:
         """Reads radiograph image from a binary file.
 
         Parameters
@@ -59,7 +55,7 @@ class RadixactRadiograph:
         return cls(data)
 
     @classmethod
-    def from_compressed(cls, path: str | os.PathLike) -> RadixactRadiograph:
+    def from_compressed(cls, path: str | os.PathLike) -> Self:
         """Reads radiograph image from an npz file.
 
         Parameters
@@ -75,7 +71,7 @@ class RadixactRadiograph:
         return cls.from_npz(path)
 
     @classmethod
-    def from_npz(cls, path: str | os.PathLake) -> RadixactRadiograph:
+    def from_npz(cls, path: str | os.PathLake) -> Self:
         """Reads radiograph image from an npz file.
 
         Parameters
@@ -91,10 +87,6 @@ class RadixactRadiograph:
         with np.load(path) as npz_data:
             image = dict(npz_data)["image"]
             return cls(image)
-
-    # endregion
-
-    # region Public methods
 
     def to_compressed(self, path: str | os.PathLike) -> None:
         """Writes radiograph to compressed npz file.
@@ -117,8 +109,6 @@ class RadixactRadiograph:
             Flag to indicate whether to compress npz. Default is True.
         """
         data_dict = {}
-        data_dict["image"] = self._image
+        data_dict["image"] = self.image
         method = np.savez_compressed if compress else np.savez
         method(path, **data_dict)
-
-    # endregion

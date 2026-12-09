@@ -3,16 +3,11 @@
 This module provides functionality for processing of motion data from Synchrony treatments.
 """
 
-# authorship information
-__author__ = "Scott Crowe"
-__email__ = "sb.crowe@gmail.com"
-__credits__ = []
-__license__ = "GPL3"
-
-# import required code
 import binascii
 import os
+from dataclasses import dataclass
 from functools import cached_property
+from typing import Self
 
 import matplotlib as mpl
 import matplotlib.patches as mpatches
@@ -29,22 +24,30 @@ from pyradlib.radixact.motion import RadixactSynchronyMotion
 from pyradlib.radixact.timing import RadixactTiming
 
 
+@dataclass
 class RadixactSinogram:
-    # region Constructors
+    """Represents a sinogram for a Radixact treatment.
 
-    def __init__(self, data: pl.DataFrame):
-        """Initialises an object corresponding to a sinogram.
+    Parameters
+    ----------
+    df : pl.DataFrame
+        DataFrame containing projections, and optionally, gantry angles, datetimes,
+        leaf open times, and detector channel signal data.
+    """
 
-        Parameters
-        ----------
-        data : DataFrame
-            DataFrame containing projections, and optionally, gantry angles,
-            datetimes, leaf open times, and detector channel signal data.
-        """
-        self._df: pl.DataFrame = data.fill_nan(None)
+    df: pl.DataFrame
+
+    def __post_init__(self) -> None:
+        self.df = self.df.fill_nan(None)
+
+    def __len__(self) -> int:
+        return len(self.df)
+
+    def __repr__(self) -> str:
+        return self.df.__repr__()
 
     @classmethod
-    def from_bin(cls, path: str | os.PathLike) -> RadixactSinogram:
+    def from_bin(cls, path: str | os.PathLike) -> Self:
         """Reads planned, telemetry, difference or detector sinogram from a .bin
         file exported from the Delivery Analysis software.
 
@@ -90,7 +93,7 @@ class RadixactSinogram:
         return cls(df)
 
     @classmethod
-    def from_cdms(cls, path: str | os.PathLike) -> RadixactSinogram:
+    def from_cdms(cls, path: str | os.PathLike) -> Self:
         """_summary_
 
         Parameters
@@ -115,7 +118,7 @@ class RadixactSinogram:
             return cls.from_det(path)
 
     @classmethod
-    def from_dcm(cls, path: str | os.PathLike) -> RadixactSinogram:
+    def from_dcm(cls, path: str | os.PathLike) -> Self:
         """Reads planned sinogram from a DICOM RTPLAN file.
 
         Parameters
@@ -149,7 +152,7 @@ class RadixactSinogram:
         return cls(df)
 
     @classmethod
-    def from_delivery_analysis_csv(cls, path: str | os.PathLike) -> RadixactSinogram:
+    def from_delivery_analysis_csv(cls, path: str | os.PathLike) -> Self:
         """Reads planned, telemetry, difference or detector sinogram from a CSV
         file exported from the Delivery Analysis software.
 
@@ -181,7 +184,7 @@ class RadixactSinogram:
         return cls(df)
 
     @classmethod
-    def from_det(cls, path: str | os.PathLike) -> RadixactSinogram:
+    def from_det(cls, path: str | os.PathLike) -> Self:
         """Reads detector sinogram from a detector file.
 
         Parameters
@@ -215,7 +218,7 @@ class RadixactSinogram:
         return cls(df)
 
     @classmethod
-    def from_dplan(cls, path: str | os.PathLike) -> RadixactSinogram:
+    def from_dplan(cls, path: str | os.PathLike) -> Self:
         """Reads planned or telemetry sinogram from a dplan file.
 
         Parameters
@@ -278,7 +281,7 @@ class RadixactSinogram:
         return cls(df)
 
     @classmethod
-    def from_parquet(cls, path: str | os.PathLike) -> RadixactSinogram:
+    def from_parquet(cls, path: str | os.PathLike) -> Self:
         """Reads sinogram from a Parquet file.
 
         Parameters
@@ -295,7 +298,7 @@ class RadixactSinogram:
         return cls(df)
 
     @classmethod
-    def from_path(cls, path: str | os.PathLike) -> RadixactSinogram:
+    def from_path(cls, path: str | os.PathLike) -> Self:
         """Reads sinogram from a path. Type of file identified by extension.
 
         Parameters
@@ -333,34 +336,6 @@ class RadixactSinogram:
                 f"Unsupported extension for RadixactSinogram: {path.split('.')[-1]}"
             )
 
-    # endregion
-
-    # region Magic methods
-
-    def __len__(self) -> int:
-        """Returns number of sinogram projections.
-
-        Returns
-        -------
-        int
-            Number of projections.
-        """
-        return len(self._df)
-
-    def __repr__(self) -> str:
-        """Returns string representation of sinogram.
-
-        Returns
-        -------
-        str
-            String representation of sinogram.
-        """
-        return self._df.__repr__()
-
-    # endregion
-
-    # region Properties
-
     @cached_property
     def metrics(self) -> pl.DataFrame:
         """Returns sinogram metrics.
@@ -378,8 +353,8 @@ class RadixactSinogram:
         # TODO Handle upsampled or detector sinograms.
         metrics_dict = {}
         projection_time = (
-            self._df.get_column("time").to_numpy()[1]
-            - self._df.get_column("time").to_numpy()[0]
+            self.df.get_column("time").to_numpy()[1]
+            - self.df.get_column("time").to_numpy()[0]
         ) * 1000
         leaf_open_fractions = self.fractional_leaf_open_times()
         leaf_open_times = self.leaf_open_times()
@@ -442,10 +417,6 @@ class RadixactSinogram:
         # ELOTV4, ELOTV5, mSI, mdSI, sdSI, MSA
         return pl.from_dict(metrics_dict)
 
-    # endregion
-
-    # region Public methods
-
     def apply_motion_adaptation(
         self,
         timing: RadixactTiming,
@@ -480,7 +451,7 @@ class RadixactSinogram:
             The expected sinogram after adaptation to motion.
         """
         # Add timing data to sinogram.
-        df = self.apply_timing(timing)._df
+        df = self.apply_timing(timing).df
         time_interval = df["timestamp"][1] - df["timestamp"][0]
         df = df.with_columns(
             ((pl.col("timestamp") + time_interval / 2) / 1000).alias(
@@ -492,8 +463,8 @@ class RadixactSinogram:
             target_offset_x=pl.Series(
                 np.interp(
                     x=df["adaptation_timestamp"],
-                    xp=motion._df["timestamp"],
-                    fp=motion._df["target_offset_x"],
+                    xp=motion.df["timestamp"],
+                    fp=motion.df["target_offset_x"],
                 )
             )
         )
@@ -501,8 +472,8 @@ class RadixactSinogram:
             target_offset_y=pl.Series(
                 np.interp(
                     x=df["adaptation_timestamp"],
-                    xp=motion._df["timestamp"],
-                    fp=motion._df["target_offset_y"],
+                    xp=motion.df["timestamp"],
+                    fp=motion.df["target_offset_y"],
                 )
             )
         )
@@ -510,8 +481,8 @@ class RadixactSinogram:
             target_offset_z=pl.Series(
                 np.interp(
                     x=df["adaptation_timestamp"],
-                    xp=motion._df["timestamp"],
-                    fp=motion._df["target_offset_z"],
+                    xp=motion.df["timestamp"],
+                    fp=motion.df["target_offset_z"],
                 )
             )
         )
@@ -580,10 +551,10 @@ class RadixactSinogram:
         RadixactSinogram
             Sinogram with associated telemetry timing information.
         """
-        df = self._df
+        df = self.df
         df = df.with_columns(
             timestamp=pl.Series(
-                np.interp(x=df["tau"], xp=timing._df["tau"], fp=timing._df["timestamp"])
+                np.interp(x=df["tau"], xp=timing.df["tau"], fp=timing.df["timestamp"])
             )
         )
         df = df.with_columns(
@@ -607,7 +578,7 @@ class RadixactSinogram:
             closed within a given projection.
         """
         result = []
-        self_data = self._df["channel_values"].to_numpy()
+        self_data = self.df["channel_values"].to_numpy()
         for self_row in self_data:
             if np.sum(self_row) < flot_open_threshold:
                 result.append(True)
@@ -624,10 +595,10 @@ class RadixactSinogram:
             The sinogram downsampled to whole projections.
         """
         # Calculate new projection, tau, time and gantry angles.
-        new_projection = self._df["projection"].unique()
-        new_tau = self._df["tau"].cast(pl.Int64).unique()
-        new_time_interval = (self._df["time"][1] - self._df["time"][0]) / (
-            self._df["tau"][1] - self._df["tau"][0]
+        new_projection = self.df["projection"].unique()
+        new_tau = self.df["tau"].cast(pl.Int64).unique()
+        new_time_interval = (self.df["time"][1] - self.df["time"][0]) / (
+            self.df["tau"][1] - self.df["tau"][0]
         )
         new_time = (new_projection.to_numpy() - 1) * new_time_interval
         new_gantry_angles = ((new_tau % 51) * (360 / 51) - (180 / 51)) % 360
@@ -643,7 +614,7 @@ class RadixactSinogram:
         # Calculate new leaf open times for downsampled projections.
         new_leaf_open_times = []
         for downsampled_row in df.iter_rows(named=True):
-            curr_rows = self._df.filter(
+            curr_rows = self.df.filter(
                 pl.col("projection") == downsampled_row["projection"]
             )
             mean_leaf_open_times = np.mean(
@@ -692,8 +663,8 @@ class RadixactSinogram:
         """
         if mode not in ["brute-force", "first-open", "last-open", "center-of-mass"]:
             raise ValueError("Invalid mode specified for leaf shift estimation.")
-        self_data = self._df["channel_values"].to_numpy()
-        other_data = other._df["channel_values"].to_numpy()
+        self_data = self.df["channel_values"].to_numpy()
+        other_data = other.df["channel_values"].to_numpy()
         if not self_data.shape == other_data.shape:
             raise ValueError(
                 "Sinograms could not be compared with shapes",
@@ -804,8 +775,8 @@ class RadixactSinogram:
         # TODO implement other approaches to this
         if error_detection_mode == "integrated-leaf-open-time":
             for self_row, other_row in zip(
-                self._df["channel_values"].to_numpy(),
-                other._df["channel_values"].to_numpy(),
+                self.df["channel_values"].to_numpy(),
+                other.df["channel_values"].to_numpy(),
             ):
                 if (
                     abs(np.sum(self_row) - np.sum(other_row))
@@ -824,7 +795,7 @@ class RadixactSinogram:
         ArrayLike
             Fractional leaf open times.
         """
-        return self._df.get_column("channel_values").to_numpy()
+        return self.df.get_column("channel_values").to_numpy()
 
     def leaf_open_times(self) -> npt.ArrayLike:
         """Returns the sinogram leaf open times.
@@ -835,7 +806,7 @@ class RadixactSinogram:
             Leaf open times in milliseconds.
         """
         projection_time = self.projection_duration()
-        return self._df.get_column("channel_values").to_numpy() * projection_time
+        return self.df.get_column("channel_values").to_numpy() * projection_time
 
     def projection_duration(self) -> float:
         """Calculates the projection duration in milliseconds.
@@ -846,8 +817,8 @@ class RadixactSinogram:
             Projection duration, in milliseconds.
         """
         return (
-            self._df.get_column("time").to_numpy()[1]
-            - self._df.get_column("time").to_numpy()[0]
+            self.df.get_column("time").to_numpy()[1]
+            - self.df.get_column("time").to_numpy()[0]
         ) * 1000
 
     def to_csv(self, path: str | os.PathLike):
@@ -858,19 +829,19 @@ class RadixactSinogram:
         path : str | os.PathLike
             Path of the CSV file to be written.
         """
-        if self._df.shape[1] <= 64:
+        if self.df.shape[1] <= 64:
             header_row = ["Projection"] + [
-                f"Leaf {i + 1} LOT" for i in range(self._df.shape[1])
+                f"Leaf {i + 1} LOT" for i in range(self.df.shape[1])
             ]
         else:
             header_row = ["Projection"] + [
-                f"Channel {i + 1} count" for i in range(self._df.shape[1])
+                f"Channel {i + 1} count" for i in range(self.df.shape[1])
             ]
-        projection_column = np.arange(1, self._df.shape[0] + 1).reshape((-1, 1))
+        projection_column = np.arange(1, self.df.shape[0] + 1).reshape((-1, 1))
         np.savetxt(
             path,
-            np.concatenate([projection_column, self._df], axis=1),
-            fmt="%i" + (",%8f" * self._df.shape[1]),
+            np.concatenate([projection_column, self.df], axis=1),
+            fmt="%i" + (",%8f" * self.df.shape[1]),
             delimiter=",",
             header=",".join(header_row),
         )
@@ -893,13 +864,13 @@ class RadixactSinogram:
         control point may or may not have associated leaf open times.
         """
         ds = pydicom.dcmread(template_path)
-        if len(self._df) == len(ds.BeamSequence[0].ControlPointSequence) - 1:
-            for cp, lot in zip(ds.BeamSequence[0].ControlPointSequence[0:-1], self._df):
+        if len(self.df) == len(ds.BeamSequence[0].ControlPointSequence) - 1:
+            for cp, lot in zip(ds.BeamSequence[0].ControlPointSequence[0:-1], self.df):
                 cp[0x300D, 0x10A7].value = "//".join([str(x) for x in lot]).encode(
                     "utf-8"
                 )
-        elif len(self._df) == len(ds.BeamSequence[0].ControlPointSequence) - 2:
-            for cp, lot in zip(ds.BeamSequence[0].ControlPointSequence[1:-1], self._df):
+        elif len(self.df) == len(ds.BeamSequence[0].ControlPointSequence) - 2:
+            for cp, lot in zip(ds.BeamSequence[0].ControlPointSequence[1:-1], self.df):
                 cp[0x300D, 0x10A7].value = "//".join([str(x) for x in lot]).encode(
                     "utf-8"
                 )
@@ -917,7 +888,7 @@ class RadixactSinogram:
         path : str | os.PathLike
             Path of the Parquet file to be written.
         """
-        self._df.write_parquet(path)
+        self.df.write_parquet(path)
 
     def to_path(self, path: str | os.PathLike) -> None:
         """Writes sinogram dataframe to file. Type of file identified by extension.
@@ -960,15 +931,15 @@ class RadixactSinogram:
         other than planned sinogram is not currently validated.
         """
         # Check if data is already downsampled, otherwise perform downsampling.
-        curr_tau_interval = self._df["tau"][1] - self._df["tau"][0]
+        curr_tau_interval = self.df["tau"][1] - self.df["tau"][0]
         if curr_tau_interval < 1:
             raise NotImplementedError(
                 "Upsampling a previously upsampled sinogram is not validated"
             )
         # Calculate new projection, tau, time and gantry angles.
-        curr_tau_start = self._df["tau"][0]
-        curr_tau_end = self._df["tau"][-1] + curr_tau_interval
-        curr_time_interval = self._df["time"][1] - self._df["time"][0]
+        curr_tau_start = self.df["tau"][0]
+        curr_tau_end = self.df["tau"][-1] + curr_tau_interval
+        curr_time_interval = self.df["time"][1] - self.df["time"][0]
         new_tau_interval = 1 / frequency
         new_tau = np.arange(curr_tau_start, curr_tau_end, new_tau_interval)
         new_projection = [int(x) for x in (new_tau - new_tau[0] + 1)]
@@ -989,7 +960,7 @@ class RadixactSinogram:
         new_leaf_open_times = []
         for upsampled_row in data.iter_rows(named=True):
             upsampled_row_leaf_open_times = []
-            downsampled_row = self._df.filter(
+            downsampled_row = self.df.filter(
                 pl.col("projection") == upsampled_row["projection"]
             )[0]
             upsampled_row_tau_start = upsampled_row["tau"] % 1
@@ -1019,14 +990,6 @@ class RadixactSinogram:
             channel_values=pl.Series(np.array(new_leaf_open_times))
         )
         return type(self)(data)
-
-    # endregion
-
-    # region Private methods
-
-    # endregion
-
-    # region Static methods
 
     @staticmethod
     def plot_leaf_adaptation(
@@ -1094,10 +1057,9 @@ class RadixactSinogram:
         )
         # Calculate pause time
         interrupts = np.unique(
-            (
-                np.array(telemetry_timing._df["tau"][1:])
-                - telemetry_timing._df["tau"][0]
-            )[:-1]
+            (np.array(telemetry_timing.df["tau"][1:]) - telemetry_timing.df["tau"][0])[
+                :-1
+            ]
         )
         # Get image data
         planned_im_data = plan_sinogram.fractional_leaf_open_times()[
@@ -1158,8 +1120,8 @@ class RadixactSinogram:
         planned_cb.set_label("Leaf open time")
         # Plot target offset
         axs[1].plot(
-            optimal_sinogram._df["projection"],
-            optimal_sinogram._df["target_offset_beams_eye_view"],
+            optimal_sinogram.df["projection"],
+            optimal_sinogram.df["target_offset_beams_eye_view"],
             color="C1",
             label="Beam's eye view",
             linewidth=1.5,
@@ -1167,8 +1129,8 @@ class RadixactSinogram:
             rasterized=rasterized,
         )
         axs[1].plot(
-            optimal_sinogram._df["projection"],
-            optimal_sinogram._df["target_offset_x"],
+            optimal_sinogram.df["projection"],
+            optimal_sinogram.df["target_offset_x"],
             color="C7",
             label="IEC-X (left-right)",
             linewidth=1,
@@ -1176,8 +1138,8 @@ class RadixactSinogram:
             rasterized=rasterized,
         )
         axs[1].plot(
-            optimal_sinogram._df["projection"],
-            optimal_sinogram._df["target_offset_y"],
+            optimal_sinogram.df["projection"],
+            optimal_sinogram.df["target_offset_y"],
             color="C9",
             label="IEC-Y (superior-inferior)",
             linewidth=1,
@@ -1185,8 +1147,8 @@ class RadixactSinogram:
             rasterized=rasterized,
         )
         axs[1].plot(
-            optimal_sinogram._df["projection"],
-            optimal_sinogram._df["target_offset_z"],
+            optimal_sinogram.df["projection"],
+            optimal_sinogram.df["target_offset_z"],
             color="C8",
             label="IEC-Z (anterior-posterior)",
             linewidth=1,
@@ -1204,9 +1166,9 @@ class RadixactSinogram:
         offset_ylim = (
             round(
                 max(
-                    max(np.abs(optimal_sinogram._df["target_offset_x"])),
-                    max(np.abs(optimal_sinogram._df["target_offset_y"])),
-                    max(np.abs(optimal_sinogram._df["target_offset_z"])),
+                    max(np.abs(optimal_sinogram.df["target_offset_x"])),
+                    max(np.abs(optimal_sinogram.df["target_offset_y"])),
+                    max(np.abs(optimal_sinogram.df["target_offset_z"])),
                 )
                 / 6.25
             )
@@ -1215,8 +1177,8 @@ class RadixactSinogram:
         axs[1].set_ylim(-6.25 * offset_ylim, 6.25 * offset_ylim)
         # Plot adaptation
         axs[2].step(
-            optimal_sinogram._df["projection"],
-            optimal_sinogram._df["leaf_shift"],
+            optimal_sinogram.df["projection"],
+            optimal_sinogram.df["leaf_shift"],
             color="C1",
             label="Beam's eye view",
             linewidth=1.5,
@@ -1225,8 +1187,8 @@ class RadixactSinogram:
             rasterized=rasterized,
         )
         axs[2].step(
-            upsampled_sinogram._df["projection"],
-            upsampled_sinogram._df["leaf_shift"],
+            upsampled_sinogram.df["projection"],
+            upsampled_sinogram.df["leaf_shift"],
             color=mpl.colormaps[expected_sinogram_colormap](0.8),
             label="Expected adaptation",
             linewidth=1.5,
@@ -1235,7 +1197,7 @@ class RadixactSinogram:
             rasterized=rasterized,
         )
         axs[2].fill_between(
-            plan_sinogram._df["projection"],
+            plan_sinogram.df["projection"],
             estimated_leaf_shifts,
             color=mpl.colormaps[telemetry_sinogram_colormap](0.3),
             step="post",
@@ -1244,11 +1206,11 @@ class RadixactSinogram:
             rasterized=rasterized,
         )
         adaptation_ylim = (
-            round(max(np.abs(optimal_sinogram._df["leaf_shift"].to_list()))) + 1
+            round(max(np.abs(optimal_sinogram.df["leaf_shift"].to_list()))) + 1
         )
         if True in closed_leaves:
             axs[2].fill_between(
-                plan_sinogram._df["projection"],
+                plan_sinogram.df["projection"],
                 [-adaptation_ylim] * projections,
                 [adaptation_ylim] * projections,
                 where=closed_leaves,
@@ -1469,7 +1431,7 @@ class RadixactSinogram:
         telemetry_cb.set_label("Leaf open time")
         # Plot total leaf open time
         axs[5].step(
-            plan_sinogram._df["projection"],
+            plan_sinogram.df["projection"],
             np.sum(plan_sinogram.fractional_leaf_open_times(), axis=1),
             color=mpl.colormaps[planned_sinogram_colormap](1.0),
             label="Planned sinogram",
@@ -1478,7 +1440,7 @@ class RadixactSinogram:
             rasterized=rasterized,
         )
         axs[5].step(
-            plan_sinogram._df["projection"],
+            plan_sinogram.df["projection"],
             np.sum(telemetry_sinogram.fractional_leaf_open_times(), axis=1),
             color=mpl.colormaps[telemetry_sinogram_colormap](0.6),
             label="Telemetry sinogram",
@@ -1499,7 +1461,7 @@ class RadixactSinogram:
         )
         if True in closed_leaves:
             axs[5].fill_between(
-                plan_sinogram._df["projection"],
+                plan_sinogram.df["projection"],
                 0,
                 total_lot_ylim,
                 where=closed_leaves,
@@ -1511,7 +1473,7 @@ class RadixactSinogram:
             )
         if True in variation:
             axs[5].fill_between(
-                plan_sinogram._df["projection"],
+                plan_sinogram.df["projection"],
                 0,
                 total_lot_ylim,
                 where=variation,
@@ -1543,5 +1505,3 @@ class RadixactSinogram:
         # Return figure
         fig.tight_layout()
         return fig
-
-    # end region

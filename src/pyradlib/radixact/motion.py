@@ -6,18 +6,12 @@ treatments.
 
 from __future__ import annotations
 
-# authorship information
-__author__ = "Scott Crowe"
-__email__ = "sb.crowe@gmail.com"
-__credits__ = []
-__license__ = "GPL3"
-
-# import required code
 import logging
 import os
 import xml.etree.ElementTree as et
+from dataclasses import dataclass
 from functools import cached_property
-from typing import Literal
+from typing import Literal, Self
 
 import matplotlib as mpl
 import matplotlib.pyplot as plt
@@ -32,24 +26,40 @@ from pyradlib.radixact.timing import RadixactTiming
 logger = logging.getLogger(__name__)
 
 
+@dataclass
 class RadixactSynchronyMotion:
-    # region Constructors
+    """Represents spatial modelling and adaptation data for one or more Radixact Synchrony
+    deliveries.
 
-    def __init__(self, df: pl.DataFrame) -> RadixactSynchronyMotion:
-        """
-        Parameters
-        ----------
-        df : pl.DataFrame
-            Dataframe containing relative timestamps of motion data (in sec),
-            IEC-X, IEC-Y, and IEC-Z displacements (in mm), and optionally,
-            rigid body values, potential diffs and measured deltas (in mm).
+    Parameters
+    ----------
+    df : pl.DataFrame
+        DataFrame conaining relative timestamps of target offset data (in sec),
+        IEC-X, IEC-Y, and IEC-Z displacements (in mm), and optionally, rigid body
+        values, potential differences and measured deltas (in mm).
+    """
 
-        Returns
-        -------
-        RadixactSynchronyMotion
-            The Radixact Synchrony motion data encapsulated with helper functions.
-        """
-        self._df = df.fill_nan(None)
+    df: pl.DataFrame
+
+    def __post_init__(self) -> None:
+        self.df = self.df.fill_nan(None)
+
+    def __add__(self, other: RadixactSynchronyMotion) -> RadixactSynchronyMotion:
+        if not isinstance(other, type(self)):
+            raise TypeError("Unsupported operand type for +")
+        return type(self)(pl.concat([self.df, other.df]))
+
+    def __len__(self) -> int:
+        return len(self.df)
+
+    def __radd__(self, other: RadixactSynchronyMotion) -> RadixactSynchronyMotion:
+        if other == 0:
+            return self
+        else:
+            return self.__add__(other)
+
+    def __repr__(self) -> str:
+        return self.df.__repr__()
 
     @classmethod
     def from_array_likes(
@@ -119,7 +129,7 @@ class RadixactSynchronyMotion:
         return cls(df)
 
     @classmethod
-    def from_csv(cls, path: str | os.PathLike) -> RadixactSynchronyMotion:
+    def from_csv(cls, path: str | os.PathLike) -> Self:
         """Reads motion data stored in CSV file.
 
         Parameters
@@ -141,7 +151,7 @@ class RadixactSynchronyMotion:
         path_x: str | os.PathLike,
         path_y: str | os.PathLike,
         path_z: str | os.PathLike,
-    ) -> RadixactSynchronyMotion:
+    ) -> Self:
         """Extracts motion data from csv file representing a patient
         treatment fraction fragment, taken from Motion Data Extractor tool.
 
@@ -168,7 +178,7 @@ class RadixactSynchronyMotion:
         )
 
     @classmethod
-    def from_npz(cls, path: str | os.PathLike) -> RadixactSynchronyMotion:
+    def from_npz(cls, path: str | os.PathLike) -> Self:
         """Reads motion data stored in numpy npz file.
 
         Parameters
@@ -190,7 +200,7 @@ class RadixactSynchronyMotion:
             return cls(df)
 
     @classmethod
-    def from_parquet(cls, path: str | os.PathLike) -> RadixactSynchronyMotion:
+    def from_parquet(cls, path: str | os.PathLike) -> Self:
         """Reads motion data stored in parquet file.
 
         Parameters
@@ -207,7 +217,7 @@ class RadixactSynchronyMotion:
         return cls(df)
 
     @classmethod
-    def from_path(cls, path: str | os.PathLike) -> RadixactSynchronyMotion:
+    def from_path(cls, path: str | os.PathLike) -> Self:
         """Reads motion from file, with file format identified by path extension.
 
         Parameters
@@ -236,9 +246,7 @@ class RadixactSynchronyMotion:
             )
 
     @classmethod
-    def from_patient_motions(
-        cls, motions: list[RadixactSynchronyMotion]
-    ) -> RadixactSynchronyMotion:
+    def from_patient_motions(cls, motions: list[RadixactSynchronyMotion]) -> Self:
         """Combines motion data from multiple patients, typically all motions for
         a patient dataset cohort.
 
@@ -254,7 +262,7 @@ class RadixactSynchronyMotion:
         """
         result = pl.concat(
             [
-                motion._df.with_columns(patient_index=pl.lit(key))
+                motion.df.with_columns(patient_index=pl.lit(key))
                 for key, motion in enumerate(motions)
             ]
         ).select([pl.col("patient_index"), pl.all().exclude("patient_index")])
@@ -262,9 +270,7 @@ class RadixactSynchronyMotion:
         return RadixactSynchronyMotion(result)
 
     @classmethod
-    def from_session_motions(
-        cls, motions: list[RadixactSynchronyMotion]
-    ) -> RadixactSynchronyMotion:
+    def from_session_motions(cls, motions: list[RadixactSynchronyMotion]) -> Self:
         """Combines motion data from multiple sessions, typically all motions for
         a patient dataset.
 
@@ -280,15 +286,15 @@ class RadixactSynchronyMotion:
         """
         result = pl.concat(
             [
-                motion._df.with_columns(session_index=pl.lit(key))
+                motion.df.with_columns(session_index=pl.lit(key))
                 for key, motion in enumerate(motions)
-            ]
+            ],
         ).select([pl.col("session_index"), pl.all().exclude("session_index")])
         logger.info(f"Combined {len(motions)} motion data files")
         return RadixactSynchronyMotion(result)
 
     @classmethod
-    def from_xml(cls, path: str | os.PathLike) -> RadixactSynchronyMotion:
+    def from_xml(cls, path: str | os.PathLike) -> Self:
         """Extracts motion data from *motionData.xml file representing a patient
         treatment fraction fragment, taken from a Delivery Analysis cache or Patient
         Data Extractor archive.
@@ -359,7 +365,7 @@ class RadixactSynchronyMotion:
     @classmethod
     def from_xml_and_dat(
         cls, xml_path: str | os.PathLike, dat_path: str | os.PathLike
-    ) -> RadixactSynchronyMotion:
+    ) -> Self:
         """Extracts motion data during treatment delivery data from *motionData.xml
         file representing a patient treatment fraction fragment, taken from a
         Delivery Analysis cache or Patient Data Extractor archive and telemetry
@@ -393,74 +399,6 @@ class RadixactSynchronyMotion:
         """
         return cls.from_xml(xml_path).apply_timing(RadixactTiming.from_dat(dat_path))
 
-    # endregion
-
-    # region Magic methods
-
-    def __add__(self, other: RadixactSynchronyMotion) -> RadixactSynchronyMotion:
-        """Concatenates two motion datasets together.
-
-        Parameters
-        ----------
-        other : RadixactSynchronyMotion
-            The Radixact Synchrony Motion data to be concated to this motion data.
-
-        Returns
-        -------
-        RadixactSynchronyMotion
-            The Radixact Synchrony Motion data encapsulated with helper functions.
-
-        Raises
-        ------
-        TypeError
-            If either self or other is not Radixact Synchrony motion data.
-        """
-        if not isinstance(other, type(self)):
-            raise TypeError("Unsupported operand type for +")
-        return type(self)(pl.concat([self._df, other._df]))
-
-    def __len__(self) -> int:
-        """Calculates the number of points in the motion data as length.
-
-        Returns
-        -------
-        int
-            Length of motion data, or number of discrete points.
-        """
-        return len(self._df)
-
-    def __radd__(self, other: RadixactSynchronyMotion) -> RadixactSynchronyMotion:
-        """Concatenates two motion datasets together, for sum() functions.
-
-        Parameters
-        ----------
-        other : RadixactSynchronyMotion
-            The Radixact Synchrony Motion data to be concatenated to this motion data.
-
-        Returns
-        -------
-        RadixactSynchronyMotion
-            The Radixact Synchrony Motion data encapsulated with helper functions.
-        """
-        if other == 0:
-            return self
-        else:
-            return self.__add__(other)
-
-    def __repr__(self) -> str:
-        """Returns an unambigious string representation of the object.
-
-        Returns
-        -------
-        str
-            Representation of the object.
-        """
-        return self._df.__repr__()
-
-    # endregion
-
-    # region Properties
-
     @cached_property
     def metrics(self) -> pl.DataFrame:
         """Calculates motion and adaptation metrics.
@@ -470,9 +408,9 @@ class RadixactSynchronyMotion:
         pl.DataFrame
             The calculated motion and adaptation metrics.
         """
-        if "patient_index" in self._df:
+        if "patient_index" in self.df:
             result_df = []
-            for patient_index, patient_df in self._df.group_by("patient_index"):
+            for patient_index, patient_df in self.df.group_by("patient_index"):
                 for session_index, session_df in patient_df.group_by("session_index"):
                     result_df.append(
                         self._calculate_metrics(session_df).with_columns(
@@ -499,9 +437,9 @@ class RadixactSynchronyMotion:
                     pl.all().exclude(["patient_index", "session_index"]),
                 ]
             )
-        elif "session_index" in self._df:
+        elif "session_index" in self.df:
             result_df = []
-            for session_index, session_df in self._df.group_by("session_index"):
+            for session_index, session_df in self.df.group_by("session_index"):
                 result_df.append(
                     self._calculate_metrics(session_df).with_columns(
                         pl.lit(session_index[0]).alias("session_index")
@@ -516,21 +454,18 @@ class RadixactSynchronyMotion:
                 [pl.col("session_index"), pl.all().exclude("session_index")]
             )
         else:
-            return self._calculate_metrics(self._df)
+            return self._calculate_metrics(self.df)
 
-    # endregion
-
-    # region Public methods
-
-    def apply_timing(self, timing: RadixactTiming) -> RadixactSynchronyMotion:
+    def apply_timing(self, timing: RadixactTiming | None = None) -> Self:
         """Returns Synchrony motion data during treatment delivery, from each
         delivery session in the dataset, with telemetry timing data applied
         for gantry angle and beam's eye view target offset.
 
         Parameters
         ----------
-        timing : RadixactTiming
-            Telemetry timing data corresponding to the Synchrony motion data.
+        timing : RadixactTiming | None
+            Telemetry timing data corresponding to the Synchrony motion data, or None,
+            if telemetry timing data is unavailable. Default is None.
 
         Returns
         -------
@@ -539,31 +474,35 @@ class RadixactSynchronyMotion:
             session in the dataset, with telemetry timing data applied for gantry
             angle and beam's eye view target offset.
         """
-        start_stop_datetimes_array = timing.start_stop_datetimes_array()
-        df = self._df.with_columns(
-            pl.when(
-                pl.any_horizontal(
-                    pl.col("datetime").is_between(
-                        start_stop_datetimes[0], start_stop_datetimes[1]
+        if timing is not None:
+            start_stop_datetimes_array = timing.start_stop_datetimes()
+            df = self.df.with_columns(
+                pl.when(
+                    pl.any_horizontal(
+                        pl.col("datetime").is_between(
+                            start_stop_datetimes[0], start_stop_datetimes[1]
+                        )
+                        for start_stop_datetimes in start_stop_datetimes_array
                     )
-                    for start_stop_datetimes in start_stop_datetimes_array
                 )
+                .then(pl.lit(True))
+                .otherwise(pl.lit(False))
+                .alias("beam_on")
             )
-            .then(pl.lit(True))
-            .otherwise(pl.lit(False))
-            .alias("beam_on")
-        )
+        else:
+            df = self.df.with_columns(pl.lit(False).alias("beam_on"))
         df = df.with_columns(
             pl.when(pl.col("beam_on"))
             .then(
                 pl.col("timestamp").map_batches(
                     lambda s: np.interp(
-                        s, timing._df["timestamp"] / 1000, timing._df["tau"]
+                        s, timing.df["timestamp"] / 1000, timing.df["tau"]
                     ),
                     return_dtype=pl.Float64,
                 )
             )
             .otherwise(None)
+            .cast(pl.Float64)
             .alias("tau"),
         )
         # TODO Rezero motion, add a "beam_time" measure
@@ -644,10 +583,10 @@ class RadixactSynchronyMotion:
         mpl.Figure
             Boxplot of values in each dimension.
         """
-        if "patient_index" in self._df:
+        if "patient_index" in self.df:
             category_series = "patient_index"
             category_series_alias = "Patient"
-        elif "session_index" in self._df:
+        elif "session_index" in self.df:
             category_series = "session_index"
             category_series_alias = "Session"
         else:
@@ -674,10 +613,10 @@ class RadixactSynchronyMotion:
             "measured_diff": "Measured difference",
         }
         select = [
-            pl.col(col) for col in [category_series] + parameters if col in self._df
+            pl.col(col) for col in [category_series] + parameters if col in self.df
         ]
         unpivot_df = (
-            self._df.select(select)
+            self.df.select(select)
             .unpivot(index=[category_series])
             .select(
                 [
@@ -748,14 +687,14 @@ class RadixactSynchronyMotion:
             Histogram of target offset values in each dimension.
         """
         if mode == "absolute":
-            offsets = self._df.select(
+            offsets = self.df.select(
                 "target_offset_x",
                 "target_offset_y",
                 "target_offset_z",
                 "target_offset_vector",
             ).to_numpy()
         elif mode == "delta" or mode == "relative":
-            offsets = self._df.select(
+            offsets = self.df.select(
                 "delta_target_offset_x",
                 "delta_target_offset_y",
                 "delta_target_offset_z",
@@ -763,7 +702,7 @@ class RadixactSynchronyMotion:
             ).to_numpy()
         elif mode == "starting":
             offsets = (
-                self._df.filter(pl.col("delta_time") == 0)
+                self.df.filter(pl.col("delta_time") == 0)
                 .select(
                     "target_offset_x",
                     "target_offset_y",
@@ -953,10 +892,10 @@ class RadixactSynchronyMotion:
         select = [
             pl.col(col)
             for col in ["session_index", "delta_time"] + parameters
-            if col in self._df
+            if col in self.df
         ]
         unpivot_df = (
-            self._df.select(select)
+            self.df.select(select)
             .unpivot(index=["session_index", "delta_time"])
             .select(
                 [
@@ -1145,7 +1084,7 @@ class RadixactSynchronyMotion:
         DOI:10.1016/j.ijrobp.2009.09.027.
         """
         target_offset_max = (
-            self._df.select(["target_offset_vector", "delta_target_offset_vector"])
+            self.df.select(["target_offset_vector", "delta_target_offset_vector"])
             .max()
             .to_numpy()
             .max()
@@ -1160,7 +1099,7 @@ class RadixactSynchronyMotion:
             }
         )
         return (
-            self._df.join(threshold_df, how="cross")
+            self.df.join(threshold_df, how="cross")
             .group_by("threshold")
             .agg(
                 [
@@ -1187,7 +1126,7 @@ class RadixactSynchronyMotion:
         -------
         None
         """
-        self._df.write_csv(path)
+        self.df.write_csv(path)
 
     def to_npz(self, path: str | os.PathLike, compress: bool = True) -> None:
         """Writes motion data to numpy npz file.
@@ -1200,10 +1139,10 @@ class RadixactSynchronyMotion:
             Flag to indicate whether to compress npz. Default is True.
         """
         data_dict = {}
-        if "timestamp" in self._df:
-            data_dict["timestamp"] = self._df["timestamp"].to_numpy()
+        if "timestamp" in self.df:
+            data_dict["timestamp"] = self.df["timestamp"].to_numpy()
         else:
-            data_dict["delta_time"] = self._df["delta_time"].to_numpy()
+            data_dict["delta_time"] = self.df["delta_time"].to_numpy()
         for col in [
             "tau",
             "target_offset_x",
@@ -1215,8 +1154,8 @@ class RadixactSynchronyMotion:
             "potential_diff_tolerance",
             "measured_diff_tolerance",
         ]:
-            if col in self._df:
-                data_dict[col] = self._df[col].to_numpy()
+            if col in self.df:
+                data_dict[col] = self.df[col].to_numpy()
         method = np.savez_compressed if compress else np.savez
         method(path, **data_dict)
 
@@ -1228,7 +1167,7 @@ class RadixactSynchronyMotion:
         path : str | os.PathLike
             Path for parquet file to be written.
         """
-        self._df.write_parquet(path)
+        self.df.write_parquet(path)
 
     def to_path(self, path: str | os.PathLike) -> None:
         """Writes motion data to file. Type of file identified by extension.
@@ -1248,14 +1187,6 @@ class RadixactSynchronyMotion:
             raise ValueError(
                 f"Unsupported extension for RadixactTiming: {path.split('.')[-1]}"
             )
-
-    # endregion
-
-    # region Private methods
-
-    # endregion
-
-    # region Static methods
 
     @staticmethod
     def _calculate_additional_offsets(df: pl.DataFrame) -> pl.DataFrame:
@@ -1335,11 +1266,14 @@ class RadixactSynchronyMotion:
         pl.DataFrame
             DataFrame containing gantry angle and beam's eye view target offset.
         """
+        if not "beam_on" in df.columns:
+            raise ValueError("DataFrame does not contain 'beam_on' column")
         return (
             df.with_columns(
                 pl.when(pl.col("beam_on"))
                 .then(((pl.col("tau") % 51) * (360 / 51) - (180 / 51)) % 360)
                 .otherwise(None)
+                .cast(pl.Float64)
                 .alias("gantry_angle")
             )
             .with_columns(
@@ -1349,12 +1283,14 @@ class RadixactSynchronyMotion:
                     - pl.col("gantry_angle").radians().sin() * pl.col("target_offset_z")
                 )
                 .otherwise(None)
+                .cast(pl.Float64)
                 .alias("target_offset_lateral_bev")
             )
             .with_columns(
                 pl.when(pl.col("beam_on"))
                 .then(pl.col("target_offset_lateral_bev").abs())
                 .otherwise(None)
+                .cast(pl.Float64)
                 .alias("target_offset_lateral_bev_vector")
             )
             .with_columns(
@@ -1369,12 +1305,14 @@ class RadixactSynchronyMotion:
                     )
                 )
                 .otherwise(None)
+                .cast(pl.Float64)
                 .alias("target_offset_lateral_residual")
             )
             .with_columns(
                 pl.when(pl.col("beam_on"))
                 .then(pl.col("target_offset_lateral_residual").abs())
                 .otherwise(None)
+                .cast(pl.Float64)
                 .alias("target_offset_lateral_residual_vector")
             )
         )
@@ -1690,5 +1628,3 @@ class RadixactSynchronyMotion:
         ax.set_ylabel(f"Percentage of {grouping}s with \n{y_label} less than threshold")
         ax.legend()
         return fig
-
-    # endregion

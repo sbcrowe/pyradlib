@@ -4,40 +4,39 @@ This module provides functionality for processing of general planning data from
 Radixact treatments.
 """
 
-# authorship information
-__author__ = "Scott Crowe"
-__email__ = "sb.crowe@gmail.com"
-__credits__ = []
-__license__ = "GPL3"
-
-# import required code
 import os
+from dataclasses import dataclass
 from functools import cached_property
+from typing import Self
 
 import polars as pl
 import pydicom
 
 
+@dataclass
 class RadixactPlan:
-    # region Constructors
+    """Represents a Radixact treatment plan.
 
-    def __init__(self, ds: pydicom.Dataset) -> RadixactPlan:
-        """Initialises the Radixact plan class.
+    Returns
+    -------
+    ds : pydicom.Dataset
+        DICOM RTPLAN dataset.
+    """
 
-        Parameters
-        ----------
-        ds : pydicom.Dataset
-            DICOM RTPLAN dataset.
+    ds: pydicom.Dataset
+
+    def __repr__(self) -> str:
+        """Returns an unambigious string representation of the object.
 
         Returns
         -------
-        RadixactPlan
-            The DICOM treatment plan wrapped in a helper class.
+        str
+            Representation of the object.
         """
-        self._ds: pydicom.Dataset = ds
+        return f"RadixactPlan(SeriesInstanceUID={self.ds.SeriesInstanceUID})"
 
     @classmethod
-    def from_dcm(cls, path: str | os.PathLike) -> RadixactPlan:
+    def from_dcm(cls, path: str | os.PathLike) -> Self:
         """Reads treatment plan from DICOM RTPLAN file.
 
         Parameters
@@ -55,24 +54,6 @@ class RadixactPlan:
             raise ValueError("'Dataset' object attribute 'Modality' is not 'RTPLAN'")
         return cls(ds)
 
-    # endregion
-
-    # region Magic methods
-
-    def __repr__(self) -> str:
-        """Returns an unambigious string representation of the object.
-
-        Returns
-        -------
-        str
-            Representation of the object.
-        """
-        return f"RadixactPlan(SeriesInstanceUID={self._ds.SeriesInstanceUID})"
-
-    # endregion
-
-    # region Properties
-
     @cached_property
     def summary(self) -> pl.DataFrame:
         """Produce summary of treatment plan parameters.
@@ -83,69 +64,59 @@ class RadixactPlan:
             DataFrame containing treatment plan parameters.
         """
         result = {}
-        result["urn"] = self._ds.PatientID
+        result["urn"] = self.ds.PatientID
         # TODO Manage names that aren't in format SMITH^JOHN
-        result["patient_name"] = str(self._ds.PatientName)
-        result["physician_name"] = str(self._ds.OperatorsName)
-        result["plan_name"] = self._ds.RTPlanName
-        result["plan_date"] = self._ds.RTPlanDate
-        result["plan_intent"] = self._ds.PlanIntent
-        result["linear_accelerator"] = self._ds.BeamSequence[0].DeviceSerialNumber
+        result["patient_name"] = str(self.ds.PatientName)
+        result["physician_name"] = str(self.ds.OperatorsName)
+        result["plan_name"] = self.ds.RTPlanName
+        result["plan_date"] = self.ds.RTPlanDate
+        result["plan_intent"] = self.ds.PlanIntent
+        result["linear_accelerator"] = self.ds.BeamSequence[0].DeviceSerialNumber
         result["prescribed_dose"] = (
-            float(self._ds.DoseReferenceSequence[0].TargetPrescriptionDose) * 100
+            float(self.ds.DoseReferenceSequence[0].TargetPrescriptionDose) * 100
         )
         result["number_of_fractions"] = int(
-            self._ds.FractionGroupSequence[0].NumberOfFractionsPlanned
+            self.ds.FractionGroupSequence[0].NumberOfFractionsPlanned
         )
         result["daily_dose"] = (
-            float(self._ds.DoseReferenceSequence[0].TargetPrescriptionDose)
+            float(self.ds.DoseReferenceSequence[0].TargetPrescriptionDose)
             * 100
-            / int(self._ds.FractionGroupSequence[0].NumberOfFractionsPlanned)
+            / int(self.ds.FractionGroupSequence[0].NumberOfFractionsPlanned)
         )
         result["beam_time"] = (
             float(
-                self._ds.FractionGroupSequence[0].ReferencedBeamSequence[0].BeamMeterset
+                self.ds.FractionGroupSequence[0].ReferencedBeamSequence[0].BeamMeterset
             )
             * 60
         )
-        result["pitch"] = float(self._ds.BeamSequence[0][0x300D, 0x1060].value)
+        result["pitch"] = float(self.ds.BeamSequence[0][0x300D, 0x1060].value)
         result["field_width"] = float(
-            self._ds.BeamSequence[0]
-            .BeamDescription.split(" ")[-1]
-            .replace("width=", "")
+            self.ds.BeamSequence[0].BeamDescription.split(" ")[-1].replace("width=", "")
         )
         result["dynamic_jaw"] = float(
-            self._ds.BeamSequence[0]
+            self.ds.BeamSequence[0]
             .ControlPointSequence[1]
             .BeamLimitingDevicePositionSequence[1]
             .LeafJawPositions[0]
         ) != float(
-            self._ds.BeamSequence[0]
+            self.ds.BeamSequence[0]
             .ControlPointSequence[-1]
             .BeamLimitingDevicePositionSequence[1]
             .LeafJawPositions[0]
         )
-        result["gantry_period"] = float(self._ds.BeamSequence[0][0x300D, 0x1040].value)
-        result["couch_speed"] = float(self._ds.BeamSequence[0][0x300D, 0x1080].value)
-        result["control_points"] = int(self._ds.BeamSequence[0].NumberOfControlPoints)
+        result["gantry_period"] = float(self.ds.BeamSequence[0][0x300D, 0x1040].value)
+        result["couch_speed"] = float(self.ds.BeamSequence[0][0x300D, 0x1080].value)
+        result["control_points"] = int(self.ds.BeamSequence[0].NumberOfControlPoints)
         result["isocentre_iec_x"] = float(
-            self._ds.BeamSequence[0].ControlPointSequence[1].IsocenterPosition[0]
+            self.ds.BeamSequence[0].ControlPointSequence[1].IsocenterPosition[0]
         )
         result["isocentre_iec_y"] = float(
-            self._ds.BeamSequence[0].ControlPointSequence[-1].IsocenterPosition[2]
+            self.ds.BeamSequence[0].ControlPointSequence[-1].IsocenterPosition[2]
         )
         result["isocentre_iec_z"] = float(
-            self._ds.BeamSequence[0].ControlPointSequence[1].IsocenterPosition[1]
+            self.ds.BeamSequence[0].ControlPointSequence[1].IsocenterPosition[1]
         )
         result["couch_travel"] = float(
-            self._ds.BeamSequence[0].ControlPointSequence[1].IsocenterPosition[2]
-        ) - float(
-            self._ds.BeamSequence[0].ControlPointSequence[-1].IsocenterPosition[2]
-        )
+            self.ds.BeamSequence[0].ControlPointSequence[1].IsocenterPosition[2]
+        ) - float(self.ds.BeamSequence[0].ControlPointSequence[-1].IsocenterPosition[2])
         return pl.DataFrame(result)
-
-    # endregion
-
-    # region Public methods
-
-    # endregion

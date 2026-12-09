@@ -5,21 +5,15 @@ This module provides functionality for processing of data from Radixact treatmen
 
 from __future__ import annotations
 
-# authorship information
-__author__ = "Scott Crowe"
-__email__ = "sb.crowe@gmail.com"
-__credits__ = []
-__license__ = "GPL3"
-
-# import required code
 import glob
 import logging
 import os
 import re
 import shutil
 import xml.etree.ElementTree as et
+from dataclasses import dataclass
 from functools import cached_property
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, Self
 
 import matplotlib as mpl
 import numpy as np
@@ -39,8 +33,16 @@ from pyradlib.radixact.timing import RadixactTiming
 logger = logging.getLogger(__name__)
 
 
+@dataclass
 class RadixactDataset:
-    # region Class variables
+    """Represents a dataset corresponding to a Radixact patient, potentially including
+    plan, CT, contour and/or delivery data.
+
+    Returns
+    -------
+    files : pl.DataFrame
+        DataFrame containing the paths to the files that comprise the dataset.
+    """
 
     _DEFAULT_COMPRESSED_EXTENSIONS: ClassVar[dict[str, str]] = {
         "Detector Sinogram": "parquet",
@@ -79,28 +81,19 @@ class RadixactDataset:
         "Telemetry Timing": "telemtiming",
     }
 
-    # endregion
+    files: pl.DataFrame
 
-    # region Constructors
+    def __post_init__(self):
+        logger.info(f"Dataset initialised with {len(self.files)!s} files")
 
-    def __init__(self, files: pl.DataFrame) -> RadixactDataset:
-        """Initialises an object corresponding to a Radixact patient dataset.
+    def __len__(self) -> int:
+        return len(self.files)
 
-        Parameters
-        ----------
-        files : pl.DataFrame
-            DataFrame containing the files comprising the dataset.
-
-        Returns
-        -------
-        RadixactDataset
-            The encapsulated dataset object.
-        """
-        self._files: pl.DataFrame = files
-        logger.info(f"Dataset initialised with {len(self._files)!s} files")
+    def __repr__(self) -> str:
+        return f"RadixactDataset(num_files={len(self.files)})"
 
     @classmethod
-    def from_data_extractor(cls, path: str | os.PathLike) -> RadixactDataset:
+    def from_data_extractor(cls, path: str | os.PathLike) -> Self:
         """Reads dataset from a Patient Data Extractor folder.
 
         Parameters
@@ -122,7 +115,7 @@ class RadixactDataset:
         return dataset
 
     @classmethod
-    def from_delivery_analysis(cls, path: str | os.PathLike) -> RadixactDataset:
+    def from_delivery_analysis(cls, path: str | os.PathLike) -> Self:
         """Reads dataset from a Delivery Analysis folder.
 
         Parameters
@@ -156,7 +149,7 @@ class RadixactDataset:
         return cls.from_path_list(natsorted(paths))
 
     @classmethod
-    def from_path(cls, path: str | os.PathLike) -> RadixactDataset:
+    def from_path(cls, path: str | os.PathLike) -> Self:
         """Reads dataset from a directory.
 
         Parameters
@@ -180,7 +173,7 @@ class RadixactDataset:
             return RadixactDataset.from_delivery_analysis(path)
 
     @classmethod
-    def from_path_list(cls, paths: list[str] | list[os.PathLike]) -> RadixactDataset:
+    def from_path_list(cls, paths: list[str] | list[os.PathLike]) -> Self:
         """
         Parameters
         ----------
@@ -198,27 +191,9 @@ class RadixactDataset:
             )
         )
 
-    # endregion
-
-    # region Magic methods
-
-    def __repr__(self) -> str:
-        """Returns an unambigious string representation of the object.
-
-        Returns
-        -------
-        str
-            Representation of the object.
-        """
-        return f"RadixactDataset(num_files={len(self._files)})"
-
-    # endregion
-
-    # region Properties
-
     @cached_property
     def motion_metrics(self) -> pl.DataFrame:
-        return self._combined_motion.metrics
+        return self.combined_motion.metrics
 
     @cached_property
     def motion_metrics_with_timing(self) -> pl.DataFrame:
@@ -315,7 +290,7 @@ class RadixactDataset:
         return pl.DataFrame(results)
 
     @cached_property
-    def _combined_motion(self) -> RadixactSynchronyMotion | None:
+    def combined_motion(self) -> RadixactSynchronyMotion | None:
         """Returns concatenated motion data.
 
         Returns
@@ -323,10 +298,10 @@ class RadixactDataset:
         RadixactSynchronyMotion | None
             Concated Synchrony motion data from the dataset.
         """
-        if len(self._motions) == 0:
+        if len(self.motions) == 0:
             return None
         else:
-            return RadixactSynchronyMotion.from_session_motions(self._motions)
+            return RadixactSynchronyMotion.from_session_motions(self.motions)
 
     @cached_property
     def _combined_motion_with_timing(self) -> RadixactSynchronyMotion | None:
@@ -356,9 +331,7 @@ class RadixactDataset:
         """
         return pl.concat(
             [
-                plan_details.summary.with_columns(
-                    pl.lit(key).alias("plan_detail_index")
-                )
+                plan_details.df.with_columns(pl.lit(key).alias("plan_detail_index"))
                 for key, plan_details in enumerate(self._plan_details)
             ]
         ).select([pl.col("plan_detail_index"), pl.all().exclude("plan_detail_index")])
@@ -375,7 +348,7 @@ class RadixactDataset:
         """
         return pl.concat(
             [
-                plan_information.summary.with_columns(
+                plan_information.df.with_columns(
                     pl.lit(key).alias("plan_information_index")
                 )
                 for key, plan_information in enumerate(self._plan_informations)
@@ -481,7 +454,7 @@ class RadixactDataset:
             return dose_distributions
 
     @cached_property
-    def _motions(self) -> list[RadixactSynchronyMotion]:
+    def motions(self) -> list[RadixactSynchronyMotion]:
         """Returns list containing motion data. Telemetry timing data is applied for
         gantry angle and beam's eye view target offset if available.
 
@@ -502,10 +475,7 @@ class RadixactDataset:
                 if motion is not None:
                     motions.append(motion)
             logger.info(f"Loaded {len(motions)} motion data files")
-        if self._telemetry_timing is not None:
-            return [motion.apply_timing(self._telemetry_timing) for motion in motions]
-        else:
-            return motions
+        return [motion.apply_timing(self._telemetry_timing) for motion in motions]
 
     @cached_property
     def _motions_with_timing(self) -> list[RadixactSynchronyMotion]:
@@ -520,16 +490,16 @@ class RadixactDataset:
             delivery session in the dataset, with telemetry timing data applied
             for gantry angle and beam's eye view target offset.
         """
-        if len(self._motions) != len(self._telemetry_timings):
+        if len(self.motions) != len(self._telemetry_timings):
             logger.debug(
-                f"Dataset contains {len(self._motions)} motions "
+                f"Dataset contains {len(self.motions)} motions "
                 + f"and {len(self._telemetry_timings)} timings."
             )
             return []
         else:
             return [
                 motion.apply_timing(timing)
-                for motion, timing in zip(self._motions, self._telemetry_timings)
+                for motion, timing in zip(self.motions, self._telemetry_timings)
             ]
 
     @cached_property
@@ -764,10 +734,6 @@ class RadixactDataset:
                 )
             return telemetry_timings
 
-    # endregion
-
-    # region Public methods
-
     def plot_correction_histogram(
         self,
         parameters: list[str] | None = None,
@@ -815,7 +781,7 @@ class RadixactDataset:
             plan_sinogram,
             self._telemetry_sinograms[session_index],
             self._telemetry_timings[session_index],
-            self._motions[session_index],
+            self.motions[session_index],
         )
 
     def plot_motion_boxplot_sns(
@@ -860,7 +826,7 @@ class RadixactDataset:
         mpl.Figure
             Boxplot of values in each dimension.
         """
-        return self._combined_motion.plot_motion_boxplot_sns(
+        return self.combined_motion.plot_motion_boxplot_sns(
             parameters, aspect, col_wrap, sharey
         )
 
@@ -901,7 +867,7 @@ class RadixactDataset:
         mpl.Figure
             Histogram of target offset values in each dimension.
         """
-        return self._combined_motion.plot_motion_histogram(
+        return self.combined_motion.plot_motion_histogram(
             mode, fig_size, offset_lim, offset_bin, vector_lim, vector_bin, title
         )
 
@@ -951,7 +917,7 @@ class RadixactDataset:
         mpl.Figure
             Histogram of target offset values in each dimension.
         """
-        return self._combined_motion.plot_motion_histogram_sns(
+        return self.combined_motion.plot_motion_histogram_sns(
             parameters, binwidth, col_wrap, sharex, sharey
         )
 
@@ -1015,10 +981,10 @@ class RadixactDataset:
                 "delta_time",
             ]
             + parameters
-            if col in self._combined_motion._df
+            if col in self.combined_motion.df
         ]
         unpivot_df = (
-            self._combined_motion._df.select(select)
+            self.combined_motion.df.select(select)
             .unpivot(index=["session_index", "delta_time"])
             .select(
                 [
@@ -1070,7 +1036,7 @@ class RadixactDataset:
         This calculation is inspired by Figure 1 of Adamson et al. (2010), available at
         DOI:10.1016/j.ijrobp.2009.09.027.
         """
-        return self._combined_motion.plot_target_offset_greater_than_threshold(
+        return self.combined_motion.plot_target_offset_greater_than_threshold(
             target_offset_type, aspect
         )
 
@@ -1104,7 +1070,7 @@ class RadixactDataset:
         This calculation is inspired by Figure 5(b) of Li et al. (2008), available at
         DOI:10.1016/j.ijrobp.2007.10.049.
         """
-        return self._combined_motion.plot_session_fraction_less_than_threshold(
+        return self.combined_motion.plot_session_fraction_less_than_threshold(
             offset_type, threshold_step, figsize
         )
 
@@ -1144,7 +1110,7 @@ class RadixactDataset:
             ]
         properties = {
             "Detector Sinogram": self._detector_sinograms,
-            "Motion Data": self._motions,
+            "Motion Data": self.motions,
             # "Plan": self.plans,
             # "Plan Details": self.plan_details,
             # "Plan Information": self.plan_informations,
@@ -1240,13 +1206,9 @@ class RadixactDataset:
         This calculation is inspired by Figure 1 of Adamson et al. (2010), available at
         DOI:10.1016/j.ijrobp.2009.09.027.
         """
-        return self._combined_motion.target_offset_greater_than_threshold(
+        return self.combined_motion.target_offset_greater_than_threshold(
             threshold_step, threshold_limit
         )
-
-    # endregion
-
-    # region Private methods
 
     def _find_matching_planned_sinogram(self, telemetry_sinogram) -> RadixactSinogram:
         telemetry_sinogram_total_lots = np.sum(
@@ -1291,12 +1253,8 @@ class RadixactDataset:
             List of file paths for filtered type.
         """
         # TODO verify series / column name is valid
-        result = self._files.filter(pl.col("type") == type).get_column(series).to_list()
+        result = self.files.filter(pl.col("type") == type).get_column(series).to_list()
         return result
-
-    # endregion
-
-    # region Static methods
 
     @staticmethod
     def _extractor_data_files_dataframe(path: str, filter: bool = True) -> pl.DataFrame:
@@ -1423,5 +1381,3 @@ class RadixactDataset:
         for type, condition in conditions.items():
             expr = pl.when(condition).then(pl.lit(type)).otherwise(expr)
         return df.with_columns(expr.alias("type"))
-
-    # end region

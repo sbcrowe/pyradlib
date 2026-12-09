@@ -4,44 +4,39 @@ This module provides functionality for processing of plan information data from
 Radixact treatments.
 """
 
-# authorship information
-__author__ = "Scott Crowe"
-__email__ = "sb.crowe@gmail.com"
-__credits__ = []
-__license__ = "GPL3"
-
-# import required code
 import datetime
 import os
 import xml.etree.ElementTree as et
+from dataclasses import dataclass
+from typing import Self
 
 import polars as pl
 
 
+@dataclass
 class RadixactPlanInformation:
-    # region Constructors
+    """Represents plan profile information for a Precision Radixact treatment plan.
 
-    def __init__(self, df: pl.DataFrame) -> RadixactPlanInformation:
-        """Initialises a plan information wrapper.
+    Parameters
+    -------
+    df : pl.DataFrame
+        Plan information dataframe.
+    """
 
-        Parameters
-        ----------
-        df : pl.DataFrame
-            Plan information dataframe.
-        objectives : pl.DataFrame, optional
-            Dose objectives dataframe. Default is default None.
+    df: pl.DataFrame
 
-        Returns
-        -------
-        RadixactPlanInformation
-            The plan information as a dataframe encapsulated with helper functions.
-        """
-        self._df: pl.DataFrame = df.fill_nan(None)
+    def __post_init__(self) -> None:
+        self.df = self.df.fill_nan(None)
+
+    def __len__(self) -> int:
+        return len(self.df)
+
+    def __repr__(self) -> str:
+        return self.df.__repr__()
 
     @classmethod
-    def from_xml(cls, path: str | os.PathLike) -> RadixactPlanInformation:
-        """Reads general plan and dose objective information from a GeneralPlan*.xml
-        file.
+    def from_xml(cls, path: str | os.PathLike) -> Self:
+        """Reads general plan information from a GeneralPlan*.xml file.
 
         Parameters
         ----------
@@ -51,8 +46,7 @@ class RadixactPlanInformation:
         Returns
         -------
         RadixactPlanInformation
-            Plan profile and dose objective information encapsulated in a
-            RadixactPlanInformation wrapper.
+            Plan profile information encapsulated in a RadixactPlanInformation wrapper.
         """
         profile_data = {}
         tree = et.parse(path)
@@ -89,50 +83,23 @@ class RadixactPlanInformation:
         profile_data["ct_scanner"] = plan.find("DENSITY_MODEL").find("NAME").text
         return cls(pl.DataFrame(profile_data))
 
-    # endregion
 
-    # region Properties
-
-    @property
-    def summary(self) -> pl.DataFrame:
-        """Produce summary of treatment plan information.
-
-        Returns
-        -------
-        pl.DataFrame
-            DataFrame containing treatment plan information.
-        """
-        return self._df
-
-    # endregion
-
-
-# region RadixactDoseObjectives
-
-
+@dataclass
 class RadixactDoseObjectives:
-    # region Constructors
+    """Represents dose objectives for a Precision Radixact treatment plan.
 
-    def __init__(self, df: pl.DataFrame) -> RadixactDoseObjectives:
-        """Initialises a planning dose objectives wrapper.
+    Returns
+    -------
+    df : pl.DataFrame
+        DataFrame containing dose objective data.
+    """
 
-        Parameters
-        ----------
-        df : pl.DataFrame
-            Dose objectives dataframe.
-
-        Returns
-        -------
-        RadixactDoseObjectives
-            Dose objective data, in helper wrapper.
-        """
-        self._df: pl.DataFrame = df
+    df: pl.DataFrame
 
     @classmethod
-    def from_xml(cls, path: str | os.PathLike) -> RadixactDoseObjectives:
+    def from_xml(cls, path: str | os.PathLike) -> Self:
         tree = et.parse(path)
         root = tree.getroot()
-        plan = root.find("GENERAL_PLAN")
 
         # Read dose objectives
         vois = []
@@ -197,8 +164,3 @@ class RadixactDoseObjectives:
             {"voi": vois, "metric": metrics, "objective": objectives}
         )
         return cls(objectives_df)
-
-    # endregion
-
-
-# endregion
