@@ -475,7 +475,7 @@ class RadixactDataset:
                 if motion is not None:
                     motions.append(motion)
             logger.info(f"Loaded {len(motions)} motion data files")
-        return [motion.apply_timing(self._telemetry_timing) for motion in motions]
+        return [motion.apply_telemetry_timing(self._telemetry_timing) for motion in motions]
 
     @cached_property
     def _motions_with_timing(self) -> list[RadixactSynchronyMotion]:
@@ -498,7 +498,7 @@ class RadixactDataset:
             return []
         else:
             return [
-                motion.apply_timing(timing)
+                motion.apply_telemetry_timing(timing)
                 for motion, timing in zip(self.motions, self._telemetry_timings)
             ]
 

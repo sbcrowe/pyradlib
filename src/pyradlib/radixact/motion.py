@@ -397,7 +397,9 @@ class RadixactSynchronyMotion:
         indicated by numpy.nan. This allows more accurate plotting of the data using
         matplotlib.
         """
-        return cls.from_xml(xml_path).apply_timing(RadixactTiming.from_dat(dat_path))
+        return cls.from_xml(xml_path).apply_telemetry_timing(
+            RadixactTiming.from_dat(dat_path)
+        )
 
     @cached_property
     def metrics(self) -> pl.DataFrame:
@@ -456,7 +458,7 @@ class RadixactSynchronyMotion:
         else:
             return self._calculate_metrics(self.df)
 
-    def apply_timing(self, timing: RadixactTiming | None = None) -> Self:
+    def apply_telemetry_timing(self, timing: RadixactTiming | None = None) -> Self:
         """Returns Synchrony motion data during treatment delivery, from each
         delivery session in the dataset, with telemetry timing data applied
         for gantry angle and beam's eye view target offset.
@@ -487,12 +489,12 @@ class RadixactSynchronyMotion:
                 )
                 .then(pl.lit(True))
                 .otherwise(pl.lit(False))
-                .alias("beam_on")
+                .alias("telemetry_timing")
             )
         else:
-            df = self.df.with_columns(pl.lit(False).alias("beam_on"))
+            df = self.df.with_columns(pl.lit(False).alias("telemetry_timing"))
         df = df.with_columns(
-            pl.when(pl.col("beam_on"))
+            pl.when(pl.col("telemetry_timing"))
             .then(
                 pl.col("timestamp").map_batches(
                     lambda s: np.interp(
@@ -1266,18 +1268,18 @@ class RadixactSynchronyMotion:
         pl.DataFrame
             DataFrame containing gantry angle and beam's eye view target offset.
         """
-        if not "beam_on" in df.columns:
-            raise ValueError("DataFrame does not contain 'beam_on' column")
+        if not "telemetry_timing" in df.columns:
+            raise ValueError("DataFrame does not contain 'telemetry_timing' column")
         return (
             df.with_columns(
-                pl.when(pl.col("beam_on"))
+                pl.when(pl.col("telemetry_timing"))
                 .then(((pl.col("tau") % 51) * (360 / 51) - (180 / 51)) % 360)
                 .otherwise(None)
                 .cast(pl.Float64)
                 .alias("gantry_angle")
             )
             .with_columns(
-                pl.when(pl.col("beam_on"))
+                pl.when(pl.col("telemetry_timing"))
                 .then(
                     pl.col("gantry_angle").radians().cos() * pl.col("target_offset_x")
                     - pl.col("gantry_angle").radians().sin() * pl.col("target_offset_z")
@@ -1287,14 +1289,14 @@ class RadixactSynchronyMotion:
                 .alias("target_offset_lateral_bev")
             )
             .with_columns(
-                pl.when(pl.col("beam_on"))
+                pl.when(pl.col("telemetry_timing"))
                 .then(pl.col("target_offset_lateral_bev").abs())
                 .otherwise(None)
                 .cast(pl.Float64)
                 .alias("target_offset_lateral_bev_vector")
             )
             .with_columns(
-                pl.when(pl.col("beam_on"))
+                pl.when(pl.col("telemetry_timing"))
                 .then(
                     pl.col("target_offset_lateral_bev")
                     - (
@@ -1309,7 +1311,7 @@ class RadixactSynchronyMotion:
                 .alias("target_offset_lateral_residual")
             )
             .with_columns(
-                pl.when(pl.col("beam_on"))
+                pl.when(pl.col("telemetry_timing"))
                 .then(pl.col("target_offset_lateral_residual").abs())
                 .otherwise(None)
                 .cast(pl.Float64)
