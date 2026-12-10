@@ -4,13 +4,6 @@ This module provides functionality for processing cohorts of data from Radixact
 treatments. Uses lazy loading to avoid too many datasets being opened concurrently.
 """
 
-# authorship information
-__author__ = "Scott Crowe"
-__email__ = "sb.crowe@gmail.com"
-__credits__ = []
-__license__ = "GPL3"
-
-# import required code
 import logging
 import os
 from dataclasses import dataclass
