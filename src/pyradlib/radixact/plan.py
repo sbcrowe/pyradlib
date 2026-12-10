@@ -9,12 +9,16 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import Self
 
+import numpy as np
+import numpy.typing as npt
 import polars as pl
 import pydicom
 
+from pyradlib.plan import Plan
+
 
 @dataclass
-class RadixactPlan:
+class RadixactPlan(Plan):
     """Represents a Radixact treatment plan.
 
     Returns
@@ -25,14 +29,14 @@ class RadixactPlan:
 
     ds: pydicom.Dataset
 
-    def __repr__(self) -> str:
-        """Returns an unambigious string representation of the object.
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if not str(self.ds.BeamSequence[0].Manufacturer) == "TomoTherapy Incorporated":
+            raise ValueError(
+                f"Manufacturer is '{self.ds.BeamSequence[0].Manufacturer}'"
+            )
 
-        Returns
-        -------
-        str
-            Representation of the object.
-        """
+    def __repr__(self) -> str:
         return f"RadixactPlan(SeriesInstanceUID={self.ds.SeriesInstanceUID})"
 
     @classmethod
@@ -120,3 +124,28 @@ class RadixactPlan:
             self.ds.BeamSequence[0].ControlPointSequence[1].IsocenterPosition[2]
         ) - float(self.ds.BeamSequence[0].ControlPointSequence[-1].IsocenterPosition[2])
         return pl.DataFrame(result)
+
+
+@dataclass
+class RadixactPlanControlPoint:
+    """Represents a single projection of a Radixact delivery.
+
+    Parameters
+    ----------
+    meterset_weight : float
+        Number of monitor units delivered.
+    isocenter_position : tuple[float, float, float]
+        Position of the isocenter.
+    gantry_angle : float
+        Gantry angle at start of projection.
+    jaw_positions : tuple[float, float]
+        Position of the jaws, projected to isocentre.
+    leaf_open_times : npt.NDArray[np.float32]
+        Fractional leaf open times.
+    """
+
+    meterset_weight: float
+    isocenter_position: tuple[float, float, float]
+    gantry_angle: float
+    jaw_positions: tuple[float, float]
+    leaf_open_times: npt.NDArray[np.float32]
