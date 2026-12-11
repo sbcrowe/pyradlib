@@ -125,6 +125,65 @@ class RadixactPlan(Plan):
         ) - float(self.ds.BeamSequence[0].ControlPointSequence[-1].IsocenterPosition[2])
         return pl.DataFrame(result)
 
+    def control_points(self) -> list[RadixactPlanControlPoint]:
+        result: list[RadixactPlanControlPoint] = []
+        total_meterset = float(
+            self.ds.FractionGroupSequence[0].ReferencedBeamSequence[0].BeamMeterset
+        )
+        current_gantry_angle = 0.0
+        current_isocenter = (0.0, 0.0, 0.0)
+        current_jaw_positions = (-12.5, 12.5)
+        current_leaf_open_times = np.zeros(64)
+        previous_cumulative_meterset_weight = 0
+        for control_point in self.ds.BeamSequence[0].ControlPointSequence:
+            current_cumulative_meterset_weight = float(
+                control_point.CumulativeMetersetWeight
+            )
+            current_meterset_weight = total_meterset * (
+                current_cumulative_meterset_weight - previous_cumulative_meterset_weight
+            )
+            previous_cumulative_meterset_weight = current_cumulative_meterset_weight
+            current_isocenter = tuple(
+                [float(pos) for pos in control_point.IsocenterPosition]
+            )
+            current_gantry_angle = (
+                float(control_point.GantryAngle) + (360.0 / 51.0)
+            ) % 360.0
+            for (
+                beam_limiting_device_position
+            ) in control_point.BeamLimitingDevicePositionSequence:
+                device_type = str(
+                    beam_limiting_device_position.RTBeamLimitingDeviceType
+                ).upper()
+                if device_type in ("ASYMY"):
+                    current_jaw_positions = tuple(
+                        [
+                            float(pos)
+                            for pos in beam_limiting_device_position.LeafJawPositions
+                        ]
+                    )
+            if (0x300D, 0x10A7) in control_point:
+                # NOTE this attribute is not present in all RTPLAN files
+                current_leaf_open_times = np.array(
+                    [
+                        float(lot)
+                        for lot in control_point[0x300D, 0x10A7]
+                        .value.decode("utf-8")
+                        .split("\\")
+                    ]
+                )
+            if current_meterset_weight > 0:
+                result.append(
+                    RadixactPlanControlPoint(
+                        current_meterset_weight,
+                        current_isocenter,
+                        current_gantry_angle,
+                        current_jaw_positions,
+                        current_leaf_open_times,
+                    )
+                )
+        return result
+
 
 @dataclass
 class RadixactPlanControlPoint:
@@ -137,7 +196,7 @@ class RadixactPlanControlPoint:
     isocenter_position : tuple[float, float, float]
         Position of the isocenter.
     gantry_angle : float
-        Gantry angle at start of projection.
+        Gantry angle at centre of projection.
     jaw_positions : tuple[float, float]
         Position of the jaws, projected to isocentre.
     leaf_open_times : npt.NDArray[np.float32]
@@ -149,3 +208,15 @@ class RadixactPlanControlPoint:
     gantry_angle: float
     jaw_positions: tuple[float, float]
     leaf_open_times: npt.NDArray[np.float32]
+
+    @property
+    def jaw_width(self) -> float:
+        return max(0.0, self.jaw_positions[1] - self.jaw_positions[0])
+
+    @property
+    def jaw_center(self) -> float:
+        return 0.5 * self.jaw_positions[0] + self.jaw_positions[1]
+
+    @property
+    def total_fractional_leaf_open_times(self) -> float:
+        return np.sum(self.leaf_open_times)
