@@ -171,6 +171,29 @@ class RadixactTiming:
             )
 
     @classmethod
+    def from_patient_timings(cls, timings: list[RadixactTiming]) -> Self:
+        """Combines telemetry timing data from multiple patient datasets.
+
+        Parameters
+        ----------
+        timings : list[RadixactTiming]
+            The patient timings to be combined.
+
+        Returns
+        -------
+        RadixactTiming
+            The timing data as a DataFrame encapsulated with helper functions.
+        """
+        result = pl.concat(
+            [
+                timing.df.with_columns(patient_index=pl.lit(key))
+                for key, timing in enumerate(timings)
+                if timing is not None
+            ]
+        ).select([pl.col("patient_index"), pl.all().exclude("patient_index")])
+        return RadixactTiming(result)
+
+    @classmethod
     def from_session_timings(cls, timings: list[RadixactTiming]) -> Self:
         """Combines telemetry timing data from multiple sessions, typically all
         telemetry timings for a patient dataset.
@@ -189,6 +212,7 @@ class RadixactTiming:
             [
                 timing.df.with_columns(session_index=pl.lit(key))
                 for key, timing in enumerate(timings)
+                if timing is not None
             ]
         ).select([pl.col("session_index"), pl.all().exclude("session_index")])
         return RadixactTiming(result)
@@ -203,18 +227,31 @@ class RadixactTiming:
         pl.DataFrame
             The calculated timing metrics.
         """
-        result = {}
-        result["start_datetime"] = self.df.get_column("datetime").first()
-        timestamps = self.df["timestamp"].to_numpy()
-        result["total_duration"] = (timestamps[-1] - timestamps[0]) / 1000000
-        paired_timestamps = timestamps.reshape(int(len(timestamps) / 2), 2)
-        result["treatment_duration"] = (
-            np.sum(paired_timestamps[:, 1] - paired_timestamps[:, 0]) / 1000000
-        )
-        result["interrupt_duration"] = (
-            result["total_duration"] - result["treatment_duration"]
-        )
-        return pl.DataFrame(result)
+        partition_cols = [
+            col for col in ["patient_index", "session_index"] if col in self.df
+        ]
+        if len(partition_cols) > 0:
+            dfs = self.df.partition_by(partition_cols)
+        else:
+            dfs = [self.df]
+        results = []
+        for df in dfs:
+            result = {}
+            if "patient_index" in df:
+                result["patient_index"] = df.get_column("patient_index").first()
+            if "session_index" in df:
+                result["session_index"] = df.get_column("session_index").first()
+            timestamps = df["timestamp"].to_numpy()
+            result["delivery_duration"] = (timestamps[-1] - timestamps[0]) / 1000000
+            paired_timestamps = timestamps.reshape(-1, 2)
+            result["beam_on_duration"] = (
+                np.sum(paired_timestamps[:, 1] - paired_timestamps[:, 0]) / 1000000
+            )
+            result["interrupt_duration"] = (
+                result["delivery_duration"] - result["beam_on_duration"]
+            )
+            results.append(result)
+        return pl.DataFrame(results)
 
     def start_stop_datetimes(self) -> npt.ArrayLike:
         """Return a structured 2D array with beam start and stop datetimes.

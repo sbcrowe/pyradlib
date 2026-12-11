@@ -18,6 +18,7 @@ import polars as pl
 from pyradlib.radixact.dataset import RadixactDataset
 from pyradlib.radixact.motion import RadixactSynchronyMotion
 from pyradlib.radixact.record import RadixactRecord
+from pyradlib.radixact.timing import RadixactTiming
 
 logger = logging.getLogger(__name__)
 
@@ -179,6 +180,13 @@ class RadixactDatasetCohort:
             )
 
     @cached_property
+    def telemetry_timing_metrics(self) -> pl.DataFrame:
+        if len(self.df) == 0:
+            return None
+        else:
+            return self._combined_telemetry_timing.metrics
+
+    @cached_property
     def _combined_motion(self) -> RadixactSynchronyMotion:
         """Returns concatenated motion data.
 
@@ -200,6 +208,18 @@ class RadixactDatasetCohort:
             return RadixactSynchronyMotion.from_patient_motions(
                 self._patient_motions_with_timing
             )
+
+    @cached_property
+    def _combined_telemetry_timing(self) -> RadixactTiming:
+        if len(self.df) == 0:
+            return None
+        else:
+            telemetry_timings = []
+            for dir in self.df["path"]:
+                telemetry_timings.append(
+                    RadixactDataset.from_path(dir)._telemetry_timing
+                )
+            return RadixactTiming.from_patient_timings(telemetry_timings)
 
     @cached_property
     def _patient_motions(self) -> list[RadixactSynchronyMotion]:
